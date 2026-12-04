@@ -186,6 +186,36 @@ export class KlineBackfillService implements OnModuleInit {
     return await this.candleStore.saveClosedCandlesBatch(missingCandles);
   }
 
+  /**
+   * Warm-up theo nhu cầu (Demand-Driven) cho danh sách (symbols × intervals) của các Bot mới bật
+   */
+  async warmUpTargets(
+    symbols: string[],
+    intervals: KlineInterval[],
+    warmupBars = ENV.BINANCE.KLINE_WARMUP_BARS,
+  ): Promise<number> {
+    let totalSaved = 0;
+    for (const rawSym of symbols) {
+      const symbol = rawSym.toUpperCase();
+      for (const interval of intervals) {
+        try {
+          const count = await this.warmUpSymbolInterval(
+            symbol,
+            interval,
+            warmupBars,
+          );
+          totalSaved += count;
+        } catch (err) {
+          this.logger.warn(
+            `Demand warm-up failed for ${symbol} ${interval}: ${(err as Error).message}`,
+          );
+        }
+      }
+    }
+    this.totalBackfilledCandles += totalSaved;
+    return totalSaved;
+  }
+
   getStatus() {
     return {
       isRunning: this.isRunning,

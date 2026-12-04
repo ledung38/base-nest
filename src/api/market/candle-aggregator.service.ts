@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+ import { Injectable } from '@nestjs/common';
 import BigNumber from 'bignumber.js';
 import {
   CandleInterval,
@@ -25,8 +25,8 @@ export class CandleAggregatorService {
   // Ring buffer lưu trữ lịch sử nến 1s đã hoàn thành: key = `${symbol}_1s`
   private candleHistory = new Map<string, Candlestick[]>();
 
-  // Danh sách các cặp giao dịch được hỗ trợ
-  private readonly supportedSymbols: MarketSymbolInfo[] = [
+  // Danh sách các cặp giao dịch mặc định ban đầu (sẽ được UniverseService cập nhật động từ /exchangeInfo)
+  private supportedSymbols: MarketSymbolInfo[] = [
     {
       symbol: 'BTCUSDT',
       baseCurrency: 'BTC',
@@ -50,8 +50,16 @@ export class CandleAggregatorService {
     },
   ];
 
-  // Callback listeners khi có tick mới (cho Matching Engine, Centrifugo broadcast)
+  // Bảng tra cứu O(1) cho danh sách symbol động toàn sàn
+  private symbolMap = new Map<string, MarketSymbolInfo>(
+    this.supportedSymbols.map((s) => [s.symbol, s]),
+  );
+
+  // Callback listeners khi có tick từ @trade (cho Matching Engine, Centrifugo broadcast nhóm featured)
   private readonly tickListeners: ((tick: MarketTick) => void)[] = [];
+
+  // Callback listeners khi có cập nhật giá tham chiếu từ !miniTicker@arr / @kline (dành riêng cho Matching Engine, không spam Centrifugo)
+  private readonly priceUpdateListeners: ((tick: MarketTick) => void)[] = [];
 
   // Callback listeners khi có nến mới/đóng nến (cho Centrifugo, TradingView charts)
   private readonly candleListeners: ((
@@ -60,10 +68,17 @@ export class CandleAggregatorService {
   ) => void)[] = [];
 
   /**
-   * Đăng ký callback nhận luồng tick thời gian thực
+   * Đăng ký callback nhận luồng tick thời gian thực (@trade)
    */
   onTick(listener: (tick: MarketTick) => void): void {
     this.tickListeners.push(listener);
+  }
+
+  /**
+   * Đăng ký callback nhận cập nhật giá tham chiếu toàn sàn (!miniTicker@arr & @kline)
+   */
+  onPriceUpdate(listener: (tick: MarketTick) => void): void {
+    this.priceUpdateListeners.push(listener);
   }
 
   /**
@@ -92,8 +107,48 @@ export class CandleAggregatorService {
   }
 
   /**
+   * Cập nhật giá tham chiếu từ !miniTicker@arr hoặc @kline với Monotonic Timestamp Guard:
+   * - Chỉ ghi đè nếu timestamp >= giá hiện có trong latestTicks (tránh !miniTicker@arr 1s ghi đè ngược lên @trade ~50ms).
+   * - Phát sự kiện qua priceUpdateListeners (không spam Centrifugo public:ticks:* 400 msg/s).
+   */
+  updateReferencePrice(
+    symbol: string,
+    price: string,
+    timestamp: number,
+    source: 'kline' | 'mini_ticker',
+    volume = '0',
+  ): boolean {
+    const upperSymbol = symbol.toUpperCase();
+    const existing = this.latestTicks.get(upperSymbol);
+    if (existing && existing.timestamp > timestamp) {
+      return false;
+    }
+
+    const tick: MarketTick = {
+      symbol: upperSymbol,
+      price,
+      quantity: volume,
+      timestamp,
+      tradeId: `${source}:${timestamp}`,
+      isBuyerMaker: false,
+    };
+
+    this.latestTicks.set(upperSymbol, tick);
+
+    for (const listener of this.priceUpdateListeners) {
+      try {
+        listener(tick);
+      } catch (err) {
+        // Tránh lỗi listener ảnh hưởng tới luồng cập nhật giá
+      }
+    }
+
+    return true;
+  }
+
+  /**
    * Xử lý một tick giá mới nhận được từ Binance @trade:
-   * - Cập nhật latestTicks
+   * - Cập nhật latestTicks (tôn trọng Monotonic Timestamp Guard)
    * - Phát sự kiện onTick (Matching Engine, Centrifugo)
    * - Gom nến 1s in-memory cho biểu đồ realtime UI
    */
@@ -102,7 +157,10 @@ export class CandleAggregatorService {
     closedCandles: Candlestick[];
   } {
     const symbol = tick.symbol.toUpperCase();
-    this.latestTicks.set(symbol, tick);
+    const existing = this.latestTicks.get(symbol);
+    if (!existing || tick.timestamp >= existing.timestamp) {
+      this.latestTicks.set(symbol, tick);
+    }
 
     for (const listener of this.tickListeners) {
       try {
@@ -241,6 +299,32 @@ export class CandleAggregatorService {
     const takeLimit = Math.min(Math.max(limit, 1), this.MAX_CANDLES_HISTORY);
 
     return merged.slice(-takeLimit);
+  }
+
+  /**
+   * Cập nhật danh sách các cặp giao dịch động từ UniverseService (/api/v3/exchangeInfo)
+   */
+  setSupportedSymbols(symbols: MarketSymbolInfo[]): void {
+    if (!symbols || symbols.length === 0) return;
+    const nextMap = new Map<string, MarketSymbolInfo>();
+    for (const item of symbols) {
+      const upper = item.symbol.toUpperCase();
+      nextMap.set(upper, {
+        ...item,
+        symbol: upper,
+        baseCurrency: item.baseCurrency.toUpperCase(),
+        quoteCurrency: item.quoteCurrency.toUpperCase(),
+      });
+    }
+    this.symbolMap = nextMap;
+    this.supportedSymbols = Array.from(nextMap.values());
+  }
+
+  /**
+   * Tra cứu O(1) thông tin 1 cặp giao dịch theo symbol
+   */
+  getSymbolInfo(symbol: string): MarketSymbolInfo | undefined {
+    return this.symbolMap.get(symbol.toUpperCase());
   }
 
   /**

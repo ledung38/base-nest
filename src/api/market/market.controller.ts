@@ -1,14 +1,17 @@
-import { Controller, Get, Param, Query } from '@nestjs/common';
+import { Controller, Get, NotFoundException, Param, Query } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
+import { MarketModeEnum } from 'src/constant/trading.enum';
 import { ApiHandleResponse } from 'src/decorator/api.decorator';
 import { GetCandlesDto } from 'src/dto/market-dto/get-candles.dto';
 import { GetKlinesDto } from 'src/dto/market-dto/get-klines.dto';
+import { GetUniverseDto } from 'src/dto/market-dto/get-universe.dto';
 import { BinanceIngestionService } from './binance-ingestion.service';
 import { CandleAggregatorService } from './candle-aggregator.service';
 import { CandleStoreService } from './candle-store.service';
 import { KlineBackfillService } from './kline-backfill.service';
 import { MarketKafkaService } from './market-kafka.service';
 import { KlineInterval } from './market.interface';
+import { UniverseService } from './universe.service';
 
 @ApiTags('Market Data & Streaming (Binance & Kafka)')
 @Controller('market')
@@ -19,6 +22,7 @@ export class MarketController {
     private readonly klineBackfill: KlineBackfillService,
     private readonly binanceIngestion: BinanceIngestionService,
     private readonly kafkaService: MarketKafkaService,
+    private readonly universeService: UniverseService,
   ) {}
 
   @Get('/symbols')
@@ -114,11 +118,53 @@ export class MarketController {
     );
   }
 
+  @Get('/universe')
+  @ApiOperation({
+    summary: 'Lấy danh sách coin của một Universe (ALL, TOP10, TOP20, TOP30, TOP50, TOP100)',
+    description:
+      'Chốt mỗi ngày 00:00:05 UTC theo 20d quoteVolume (> 1M USDT/ngày, loại Stablecoin/Fiat), khớp 1:1 với BQSim',
+  })
+  @ApiHandleResponse({
+    summary: 'Get universe snapshot by tier name',
+    type: Object,
+  })
+  async getUniverse(@Query() query: GetUniverseDto) {
+    const tierName = (query.name || 'TOP30').toUpperCase();
+    const marketMode = query.marketMode || MarketModeEnum.SPOT;
+    const universe = await this.universeService.getUniverse(
+      tierName,
+      marketMode,
+      query.date,
+    );
+    if (!universe) {
+      throw new NotFoundException(
+        `Không tìm thấy Universe [${tierName}] cho chế độ [${marketMode}]${query.date ? ` ngày ${query.date}` : ''}`,
+      );
+    }
+    return universe;
+  }
+
+  @Get('/universes')
+  @ApiOperation({
+    summary: 'Lấy toàn bộ các rổ Universe mới nhất (ALL, TOP10..TOP100)',
+    description:
+      'Trả về snapshot mới nhất của tất cả các rổ Universe phục vụ Quant Worker và Dashboard',
+  })
+  @ApiHandleResponse({
+    summary: 'Get all latest universe snapshots',
+    type: Object,
+  })
+  async getAllUniverses(
+    @Query('marketMode') marketMode: MarketModeEnum = MarketModeEnum.SPOT,
+  ) {
+    return this.universeService.getAllLatestUniverses(marketMode);
+  }
+
   @Get('/pipeline-status')
   @ApiOperation({
     summary: 'Kiểm tra trạng thái đường truyền dữ liệu (Pipeline Status)',
     description:
-      'Giám sát kết nối Binance WebSocket, độ trễ kline, trạng thái warm-up/backfill, RAM buffer và Kafka Producer',
+      'Giám sát kết nối Binance WebSocket, độ trễ kline, trạng thái warm-up/backfill, RAM buffer, Universe và Kafka Producer',
   })
   @ApiHandleResponse({
     summary: 'Get pipeline health and statistics',
@@ -130,6 +176,7 @@ export class MarketController {
       klineBackfill: this.klineBackfill.getStatus(),
       candleStore: this.candleStore.getStats(),
       kafkaPipeline: this.kafkaService.getStatus(),
+      universe: this.universeService.getStatus(),
       timestamp: new Date().toISOString(),
     };
   }

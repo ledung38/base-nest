@@ -389,5 +389,28 @@ describe('MatchingService (Matching Engine & Trade Settlement)', () => {
         mockEntityManager,
       );
     });
+
+    it('should lazily initialize OrderBook for dynamically added altcoin symbols (Step 2.2)', () => {
+      // Initially no OrderBook for ZECUSDT
+      expect(service.getOrderBookInstance('ZECUSDT')).toBeUndefined();
+
+      // Dynamic symbol registry updated by UniverseService
+      mockCandleAggregator.getSupportedSymbols.mockReturnValue([
+        { symbol: 'BTCUSDT', baseCurrency: 'BTC', quoteCurrency: 'USDT' },
+        { symbol: 'ZECUSDT', baseCurrency: 'ZEC', quoteCurrency: 'USDT' },
+      ]);
+
+      const ob = service.getOrCreateOrderBook('ZECUSDT');
+      expect(ob).not.toBeNull();
+      expect(service.getOrderBookInstance('ZECUSDT')).toBe(ob);
+
+      const depth = service.getOrderBookDepth('ZECUSDT');
+      expect(depth.symbol).toBe('ZECUSDT');
+      expect(depth.bids).toEqual([]);
+      expect(depth.asks).toEqual([]);
+
+      // Unsupported symbol still returns null
+      expect(service.getOrCreateOrderBook('INVALIDPAIR')).toBeNull();
+    });
   });
 });

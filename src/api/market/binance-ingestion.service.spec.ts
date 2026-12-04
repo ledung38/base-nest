@@ -11,6 +11,7 @@ describe('BinanceIngestionService (@trade & @kline_<interval> Combined Stream)',
     mockAggregator = {
       processTick: jest.fn().mockReturnValue({ updatedCandles: [], closedCandles: [] }),
       handleExchangeKline: jest.fn(),
+      updateReferencePrice: jest.fn().mockReturnValue(true),
     };
     mockStore = {
       saveClosedCandle: jest.fn().mockResolvedValue(true),
@@ -18,6 +19,7 @@ describe('BinanceIngestionService (@trade & @kline_<interval> Combined Stream)',
     mockBackfill = {
       getConfiguredIntervals: jest.fn().mockReturnValue(['1m', '5m', '15m', '1h', '1d']),
       backfillGapsAll: jest.fn().mockResolvedValue(0),
+      warmUpTargets: jest.fn().mockResolvedValue(0),
     };
     mockKafka = {
       sendTick: jest.fn().mockResolvedValue(undefined),
@@ -32,14 +34,51 @@ describe('BinanceIngestionService (@trade & @kline_<interval> Combined Stream)',
     );
   });
 
-  it('should subscribe to @trade and all 5 @kline intervals for each symbol', () => {
+  it('should subscribe to !miniTicker@arr, @trade, and all configured @kline intervals for each symbol', () => {
     const streams = service.buildSubscribedStreams();
+    expect(streams).toContain('!miniTicker@arr');
     expect(streams).toContain('btcusdt@trade');
     expect(streams).toContain('btcusdt@kline_1m');
     expect(streams).toContain('btcusdt@kline_5m');
     expect(streams).toContain('btcusdt@kline_15m');
     expect(streams).toContain('btcusdt@kline_1h');
     expect(streams).toContain('btcusdt@kline_1d');
+  });
+
+  it('should support demand-driven kline target registration without duplicate streams', () => {
+    const changed = service.registerKlineTargets(['ZECUSDT', 'AVAXUSDT'], ['1h', '4h']);
+    expect(changed).toBe(true);
+    const streams = service.buildSubscribedStreams();
+    expect(streams).toContain('zecusdt@kline_1h');
+    expect(streams).toContain('zecusdt@kline_4h');
+    expect(streams).toContain('avaxusdt@kline_1h');
+    expect(streams).not.toContain('zecusdt@trade');
+    // Re-registering same targets returns false
+    expect(service.registerKlineTargets(['zecusdt'], ['1h'])).toBe(false);
+  });
+
+  it('should parse !miniTicker@arr payload and update reference prices only for valid Spot USDT symbols', () => {
+    const ts = Date.now();
+    const msg = JSON.stringify({
+      stream: '!miniTicker@arr',
+      data: [
+        { e: '24hrMiniTicker', E: ts, s: 'ZECUSDT', c: '48.25', v: '12345' },
+        { e: '24hrMiniTicker', E: ts, s: 'USDCUSDT', c: '1.0001', v: '999999' },
+        { e: '24hrMiniTicker', E: ts, s: 'USDTTRY', c: '34.50', v: '999999' },
+      ],
+    });
+
+    service.handleMessage(Buffer.from(msg));
+
+    expect(mockAggregator.updateReferencePrice).toHaveBeenCalledTimes(1);
+    expect(mockAggregator.updateReferencePrice).toHaveBeenCalledWith(
+      'ZECUSDT',
+      '48.25',
+      ts,
+      'mini_ticker',
+      '12345',
+    );
+    expect(service.getStatus().totalMiniTickerBatchesReceived).toBe(1);
   });
 
   it('should ignore Kafka/DB persistence when kline is still open (k.x = false)', () => {

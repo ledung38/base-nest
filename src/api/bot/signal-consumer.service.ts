@@ -22,6 +22,7 @@ const DEFAULT_MAX_STALENESS_MS: Record<KlineInterval, number> = {
   '5m': 30_000,
   '15m': 60_000,
   '1h': 120_000,
+  '4h': 180_000,
   '1d': 300_000,
 };
 

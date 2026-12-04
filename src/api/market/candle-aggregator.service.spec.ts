@@ -147,4 +147,69 @@ describe('CandleAggregatorService (1s Tick Aggregator & Exchange Kline Bridge)',
     expect(received).toHaveLength(2);
     expect(received[1].isClosed).toBe(true);
   });
+
+  it('should enforce Monotonic Timestamp Guard so stale !miniTicker@arr never overwrites newer @trade ticks', () => {
+    const tickListener = jest.fn();
+    const priceListener = jest.fn();
+    service.onTick(tickListener);
+    service.onPriceUpdate(priceListener);
+
+    // 1. Newer @trade tick at t=2000
+    service.processTick({
+      symbol: 'BTCUSDT',
+      price: '95200.00',
+      quantity: '0.1',
+      timestamp: 2000,
+      tradeId: 't-1',
+      isBuyerMaker: false,
+    });
+    expect(tickListener).toHaveBeenCalledTimes(1);
+
+    // 2. Older !miniTicker@arr at t=1500 -> MUST be rejected
+    const acceptedStale = service.updateReferencePrice(
+      'BTCUSDT',
+      '95100.00',
+      1500,
+      'mini_ticker',
+    );
+    expect(acceptedStale).toBe(false);
+    expect(service.getLatestPrice('BTCUSDT')?.price).toBe('95200.00');
+    expect(priceListener).not.toHaveBeenCalled();
+
+    // 3. Newer !miniTicker@arr for altcoin ZECUSDT at t=2500 -> accepted, fires priceListener ONLY (not tickListener)
+    const acceptedFresh = service.updateReferencePrice(
+      'ZECUSDT',
+      '49.50',
+      2500,
+      'mini_ticker',
+      '1000',
+    );
+    expect(acceptedFresh).toBe(true);
+    expect(service.getLatestPrice('ZECUSDT')?.price).toBe('49.50');
+    expect(priceListener).toHaveBeenCalledTimes(1);
+    expect(tickListener).toHaveBeenCalledTimes(1);
+  });
+
+  it('should dynamically replace supported symbols and support O(1) getSymbolInfo lookup', () => {
+    service.setSupportedSymbols([
+      {
+        symbol: 'BTCUSDT',
+        baseCurrency: 'BTC',
+        quoteCurrency: 'USDT',
+        priceDecimals: 2,
+        quantityDecimals: 5,
+      },
+      {
+        symbol: 'ZECUSDT',
+        baseCurrency: 'ZEC',
+        quoteCurrency: 'USDT',
+        priceDecimals: 2,
+        quantityDecimals: 3,
+      },
+    ]);
+
+    expect(service.getSupportedSymbols()).toHaveLength(2);
+    expect(service.getSymbolInfo('zecusdt')?.baseCurrency).toBe('ZEC');
+    expect(service.getSymbolInfo('UNKNOWNUSDT')).toBeUndefined();
+  });
 });

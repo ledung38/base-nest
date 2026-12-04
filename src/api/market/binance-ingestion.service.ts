@@ -16,6 +16,7 @@ import {
   KlineInterval,
   MarketTick,
 } from './market.interface';
+import { isValidSpotUsdtSymbol } from './universe.service';
 
 @Injectable()
 export class BinanceIngestionService implements OnModuleInit, OnModuleDestroy {
@@ -28,11 +29,16 @@ export class BinanceIngestionService implements OnModuleInit, OnModuleDestroy {
 
   // Metrics giám sát pipeline & đo độ trễ thực tế (receivedAt - k.T)
   private ticksReceived = 0;
+  private miniTickerBatchesReceived = 0;
   private klinesReceived = 0;
   private closedKlinesReceived = 0;
   private lastTickTimestamp: number | null = null;
   private lastKlineLatencyMs: number | null = null;
   private totalKlineLatencyMs = 0;
+  private readonly MAX_STREAMS_PER_CONNECTION = 1024;
+  // Demand-driven kline targets đăng ký thêm cho các Bot đang bật: symbol (UPPER) -> Set<KlineInterval>
+  private readonly demandKlineTargets = new Map<string, Set<KlineInterval>>();
+  private activeStreamsSignature = '';
   private connectionStatus:
     | 'CONNECTED'
     | 'CONNECTING'
@@ -59,19 +65,113 @@ export class BinanceIngestionService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * Danh sách combined streams: @trade cho mọi symbol + @kline_<interval> cho mọi (symbol, interval).
-   * Ví dụ: 3 symbol × (1 trade + 5 kline) = 18 streams (giới hạn Binance: 1024 streams/kết nối).
+   * Đăng ký thêm các cặp (symbol, interval) theo nhu cầu của các Bot đang hoạt động (Demand-Driven).
+   * Trả về true nếu tập stream có thay đổi so với trước.
+   */
+  registerKlineTargets(symbols: string[], intervals: KlineInterval[]): boolean {
+    let changed = false;
+    for (const rawSym of symbols) {
+      const upper = rawSym.trim().toUpperCase();
+      if (!upper) continue;
+      let set = this.demandKlineTargets.get(upper);
+      if (!set) {
+        set = new Set<KlineInterval>();
+        this.demandKlineTargets.set(upper, set);
+      }
+      for (const iv of intervals) {
+        if ((KLINE_INTERVALS as string[]).includes(iv) && !set.has(iv)) {
+          set.add(iv);
+          changed = true;
+        }
+      }
+    }
+    return changed;
+  }
+
+  /**
+   * Ghi đè toàn bộ tập (symbol, interval) theo nhu cầu hiện hành của các bot đang bật.
+   * Nếu tập stream thay đổi và WS đang kết nối, tự động reconnect + warm-up dữ liệu mới.
+   */
+  async syncDemandKlineTargets(
+    targets: Map<string, Set<KlineInterval>>,
+  ): Promise<boolean> {
+    this.demandKlineTargets.clear();
+    for (const [sym, intervals] of targets.entries()) {
+      this.registerKlineTargets([sym], Array.from(intervals));
+    }
+
+    const nextStreams = this.buildSubscribedStreams();
+    const nextSignature = nextStreams.join('/');
+    if (nextSignature === this.activeStreamsSignature) {
+      return false;
+    }
+
+    // Warm-up nền các cặp mới đăng ký
+    const uniqueSymbols = Array.from(this.demandKlineTargets.keys());
+    const uniqueIntervals = Array.from(
+      new Set(
+        Array.from(this.demandKlineTargets.values()).flatMap((s) =>
+          Array.from(s),
+        ),
+      ),
+    );
+    if (uniqueSymbols.length > 0 && uniqueIntervals.length > 0) {
+      void this.klineBackfill
+        .warmUpTargets?.(uniqueSymbols, uniqueIntervals)
+        .catch((err) => {
+          this.logger.warn(
+            `Demand-driven kline warm-up error: ${(err as Error).message}`,
+          );
+        });
+    }
+
+    if (this.ws && !this.isDestroyed) {
+      this.logger.log(
+        `Demand-driven kline targets changed (${nextStreams.length} streams). Reconnecting Binance WebSocket...`,
+      );
+      this.disconnect();
+      this.connect();
+    }
+
+    return true;
+  }
+
+  /**
+   * Danh sách combined streams:
+   * 1. !miniTicker@arr (1 stream duy nhất cấp giá live toàn sàn ~400 cặp Spot USDT)
+   * 2. @trade cho nhóm featured (BTC, ETH, SOL)
+   * 3. @kline_<interval> cho hợp nhất (featured + demand-driven bot targets)
    */
   buildSubscribedStreams(): string[] {
-    const symbols = ENV.BINANCE.SYMBOLS.map((s) => s.toLowerCase());
+    const featuredSymbols = ENV.BINANCE.SYMBOLS.map((s) => s.toLowerCase());
     const intervals = this.klineBackfill.getConfiguredIntervals();
-    const streams: string[] = [];
+    const streamSet = new Set<string>();
 
-    for (const sym of symbols) {
-      streams.push(`${sym}@trade`);
+    // 1. Luồng giá live toàn sàn (1 gói/giây, siêu nhẹ)
+    streamSet.add('!miniTicker@arr');
+
+    // 2. Luồng @trade & @kline cho nhóm coin featured (UI sâu)
+    for (const sym of featuredSymbols) {
+      streamSet.add(`${sym}@trade`);
       for (const interval of intervals) {
-        streams.push(`${sym}@kline_${interval}`);
+        streamSet.add(`${sym}@kline_${interval}`);
       }
+    }
+
+    // 3. Luồng @kline theo nhu cầu các Bot đang bật (Demand-Driven)
+    for (const [symUpper, ivSet] of this.demandKlineTargets.entries()) {
+      const symLower = symUpper.toLowerCase();
+      for (const iv of ivSet) {
+        streamSet.add(`${symLower}@kline_${iv}`);
+      }
+    }
+
+    const streams = Array.from(streamSet);
+    if (streams.length > this.MAX_STREAMS_PER_CONNECTION) {
+      this.logger.warn(
+        `Subscribed stream count (${streams.length}) exceeds Binance limit (${this.MAX_STREAMS_PER_CONNECTION}); truncating to ${this.MAX_STREAMS_PER_CONNECTION}.`,
+      );
+      return streams.slice(0, this.MAX_STREAMS_PER_CONNECTION);
     }
 
     return streams;
@@ -87,6 +187,7 @@ export class BinanceIngestionService implements OnModuleInit, OnModuleDestroy {
     this.connectionStatus = isReconnect ? 'RECONNECTING' : 'CONNECTING';
 
     const streams = this.buildSubscribedStreams();
+    this.activeStreamsSignature = streams.join('/');
     const url = `wss://stream.binance.com:9443/stream?streams=${streams.join('/')}`;
 
     this.logger.log(
@@ -149,6 +250,31 @@ export class BinanceIngestionService implements OnModuleInit, OnModuleDestroy {
       const data = parsed.data ?? parsed;
       if (!data) return;
 
+      // 0. Luồng giá live toàn sàn (!miniTicker@arr) — mảng các 24hrMiniTicker (1 gói/giây)
+      if (Array.isArray(data)) {
+        this.miniTickerBatchesReceived += 1;
+        const fallbackTs = Date.now();
+        for (const item of data) {
+          if (
+            !item ||
+            !item.s ||
+            !item.c ||
+            !isValidSpotUsdtSymbol(String(item.s), true)
+          ) {
+            continue;
+          }
+          const ts = Number(item.E || fallbackTs);
+          this.candleAggregator.updateReferencePrice?.(
+            String(item.s),
+            String(item.c),
+            ts,
+            'mini_ticker',
+            String(item.v || '0'),
+          );
+        }
+        return;
+      }
+
       // 1. Luồng khớp lệnh trực tiếp (@trade)
       if (data.e === 'trade') {
         const tick: MarketTick = {
@@ -191,9 +317,19 @@ export class BinanceIngestionService implements OnModuleInit, OnModuleDestroy {
           low: String(k.l),
           close: String(k.c),
           volume: String(k.v),
+          quoteVolume: k.q !== undefined ? String(k.q) : undefined,
           tradesCount: Number(k.n || 0),
           isClosed: Boolean(k.x),
         };
+
+        // Cập nhật giá tham chiếu mới nhất (tôn trọng Monotonic Timestamp Guard)
+        this.candleAggregator.updateReferencePrice?.(
+          candle.symbol,
+          candle.close,
+          Number(data.E || candle.closeTime),
+          'kline',
+          candle.volume,
+        );
 
         // Cập nhật biểu đồ realtime UI qua Centrifugo (cả nến đang chạy lẫn nến chốt)
         this.candleAggregator.handleExchangeKline(candle);
@@ -261,6 +397,7 @@ export class BinanceIngestionService implements OnModuleInit, OnModuleDestroy {
       status: this.connectionStatus,
       reconnectAttempts: this.reconnectAttempts,
       totalTicksReceived: this.ticksReceived,
+      totalMiniTickerBatchesReceived: this.miniTickerBatchesReceived,
       totalKlinesReceived: this.klinesReceived,
       totalClosedKlinesReceived: this.closedKlinesReceived,
       lastKlineLatencyMs: this.lastKlineLatencyMs,
@@ -274,6 +411,8 @@ export class BinanceIngestionService implements OnModuleInit, OnModuleDestroy {
         : null,
       subscribedSymbols: ENV.BINANCE.SYMBOLS,
       subscribedIntervals: this.klineBackfill.getConfiguredIntervals(),
+      demandKlineTargetsCount: this.demandKlineTargets.size,
+      totalSubscribedStreams: this.buildSubscribedStreams().length,
     };
   }
 }

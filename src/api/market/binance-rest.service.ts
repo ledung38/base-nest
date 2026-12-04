@@ -16,6 +16,28 @@ export interface FetchKlinesParams {
   closedOnly?: boolean;
 }
 
+export interface BinanceExchangeSymbolFilter {
+  filterType: string;
+  tickSize?: string;
+  stepSize?: string;
+}
+
+export interface BinanceExchangeSymbolRaw {
+  symbol: string;
+  status: string;
+  baseAsset: string;
+  quoteAsset: string;
+  isSpotTradingAllowed?: boolean;
+  filters?: BinanceExchangeSymbolFilter[];
+}
+
+export interface Binance24hrTickerRaw {
+  symbol: string;
+  lastPrice: string;
+  volume: string;
+  quoteVolume: string;
+}
+
 // Cấu trúc tuple trả về từ Binance Spot API GET /api/v3/klines
 type BinanceRawKline = [
   number, // 0: Open time
@@ -92,6 +114,7 @@ export class BinanceRestService {
         low: String(item[3]),
         close: String(item[4]),
         volume: String(item[5]),
+        quoteVolume: String(item[7] ?? '0'),
         tradesCount: Number(item[8] || 0),
         isClosed,
       });
@@ -216,6 +239,40 @@ export class BinanceRestService {
     }
 
     return collected;
+  }
+
+  /**
+   * Lấy danh sách toàn bộ cặp giao dịch Spot từ Binance GET /api/v3/exchangeInfo
+   */
+  async fetchExchangeInfo(): Promise<BinanceExchangeSymbolRaw[]> {
+    const response = await this.http.get<{ symbols?: BinanceExchangeSymbolRaw[] }>(
+      '/api/v3/exchangeInfo',
+      { params: { permissions: 'SPOT' } },
+    );
+    this.recordUsedWeight(response.headers);
+    return response.data?.symbols || [];
+  }
+
+  /**
+   * Lấy thống kê 24h (lastPrice, quoteVolume) toàn sàn bằng 1 request GET /api/v3/ticker/24hr
+   */
+  async fetch24hrTickers(): Promise<Binance24hrTickerRaw[]> {
+    const response = await this.http.get<Binance24hrTickerRaw[]>(
+      '/api/v3/ticker/24hr',
+    );
+    this.recordUsedWeight(response.headers);
+    return response.data || [];
+  }
+
+  private recordUsedWeight(headers?: Record<string, unknown>): void {
+    const weightHeader =
+      headers?.['x-mbx-used-weight-1m'] || headers?.['X-MBX-USED-WEIGHT-1M'];
+    if (weightHeader !== undefined) {
+      const parsedWeight = Number(weightHeader);
+      if (!Number.isNaN(parsedWeight)) {
+        this.lastUsedWeight1m = parsedWeight;
+      }
+    }
   }
 
   getLastUsedWeight1m(): number {

@@ -64,10 +64,47 @@ export class MatchingService implements OnModuleInit {
       },
     );
 
-    // 4. Lắng nghe luồng tick trực tiếp từ Binance để kích hoạt Paper-Trading Limit Fills
+    // 4. Lắng nghe luồng tick trực tiếp (@trade) và giá tham chiếu toàn sàn (!miniTicker@arr / @kline)
+    // để kích hoạt Paper-Trading Limit Fills cho cả 3 coin featured lẫn mọi altcoin
     this.candleAggregator.onTick(async (tick) => {
       await this.processMarketTick(tick);
     });
+    this.candleAggregator.onPriceUpdate?.(async (tick) => {
+      await this.processMarketTick(tick);
+    });
+  }
+
+  /**
+   * Tra cứu thông tin symbol động (từ UniverseService / CandleAggregatorService)
+   */
+  private resolveSymbolInfo(symbol: string) {
+    const upper = symbol.toUpperCase();
+    return (
+      this.candleAggregator.getSymbolInfo?.(upper) ??
+      this.candleAggregator
+        .getSupportedSymbols()
+        .find((s) => s.symbol === upper)
+    );
+  }
+
+  /**
+   * Lazy-init In-Memory OrderBook cho bất kỳ cặp coin hợp lệ nào (tránh cấp phát RAM cho 400 orderbook rỗng)
+   */
+  getOrCreateOrderBook(symbol: string): OrderBook | null {
+    const upper = symbol.toUpperCase();
+    const existing = this.orderbooks.get(upper);
+    if (existing) {
+      return existing;
+    }
+
+    const symInfo = this.resolveSymbolInfo(upper);
+    if (!symInfo) {
+      return null;
+    }
+
+    const created = new OrderBook(upper);
+    this.orderbooks.set(upper, created);
+    return created;
   }
 
   /**
@@ -85,7 +122,7 @@ export class MatchingService implements OnModuleInit {
 
       let restoredCount = 0;
       for (const ord of activeOrders) {
-        const ob = this.orderbooks.get(ord.symbol);
+        const ob = this.getOrCreateOrderBook(ord.symbol);
         if (!ob) continue;
 
         const unfilled = new BigNumber(ord.quantity)
@@ -156,7 +193,7 @@ export class MatchingService implements OnModuleInit {
    * Khớp lệnh đầu vào (Taker) với Sổ Lệnh nội bộ hoặc Simulated Market Maker Binance
    */
   async processIncomingOrder(order: Order): Promise<Trade[]> {
-    const ob = this.orderbooks.get(order.symbol);
+    const ob = this.getOrCreateOrderBook(order.symbol);
     if (!ob) {
       throw new NotFoundException(
         `Orderbook cho cặp ${order.symbol} không tồn tại`,
@@ -236,9 +273,7 @@ export class MatchingService implements OnModuleInit {
    * Thực hiện thanh toán cấn trừ (Trade Settlement) và ghi sổ cái kép cho một Match Fill
    */
   async settleFill(fill: MatchFill): Promise<Trade> {
-    const symInfo = this.candleAggregator
-      .getSupportedSymbols()
-      .find((s) => s.symbol === fill.symbol);
+    const symInfo = this.resolveSymbolInfo(fill.symbol);
 
     if (!symInfo) {
       throw new NotFoundException(`Symbol ${fill.symbol} không hợp lệ`);
@@ -448,7 +483,7 @@ export class MatchingService implements OnModuleInit {
    * Lấy L2 Orderbook Depth cho cặp coin
    */
   getOrderBookDepth(symbol: string, limit = 20): OrderBookDepth {
-    const ob = this.orderbooks.get(symbol.toUpperCase());
+    const ob = this.getOrCreateOrderBook(symbol);
     if (!ob) {
       throw new NotFoundException(`Symbol ${symbol} không được hỗ trợ`);
     }

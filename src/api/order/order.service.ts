@@ -127,11 +127,13 @@ export class OrderService implements OnModuleInit {
     let savedOrder: Order | null = null;
 
     try {
-      // 4. Validate cặp giao dịch
+      // 4. Validate cặp giao dịch (hỗ trợ động toàn sàn Spot USDT từ UniverseService)
       const symbol = dto.symbol.toUpperCase();
-      const symbolInfo = this.candleAggregator
-        .getSupportedSymbols()
-        .find((item) => item.symbol === symbol);
+      const symbolInfo =
+        this.candleAggregator.getSymbolInfo?.(symbol) ??
+        this.candleAggregator
+          .getSupportedSymbols()
+          .find((item) => item.symbol === symbol);
 
       if (!symbolInfo) {
         throw new BadRequestException(
