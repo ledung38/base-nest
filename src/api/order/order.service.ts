@@ -13,7 +13,6 @@ import BigNumber from 'bignumber.js';
 import { AccountService } from 'src/api/account/account.service';
 import { CandleAggregatorService } from 'src/api/market/candle-aggregator.service';
 import {
-  CurrencyEnum,
   OrderSideEnum,
   OrderStatusEnum,
   OrderTypeEnum,
@@ -171,10 +170,10 @@ export class OrderService implements OnModuleInit {
       }
 
       // 7. Tính toán tài sản cần ký quỹ bằng BigNumber (tuyệt đối không dùng float)
-      const lockedCurrency: CurrencyEnum =
+      const lockedCurrency: string =
         dto.side === OrderSideEnum.BUY
-          ? (symbolInfo.quoteCurrency as CurrencyEnum)
-          : (symbolInfo.baseCurrency as CurrencyEnum);
+          ? symbolInfo.quoteCurrency
+          : symbolInfo.baseCurrency;
 
       const requiredLockAmount =
         dto.side === OrderSideEnum.BUY

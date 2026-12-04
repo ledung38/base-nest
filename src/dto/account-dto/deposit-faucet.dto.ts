@@ -1,16 +1,18 @@
-import { CurrencyEnum } from 'src/constant/trading.enum';
+import { Matches } from 'class-validator';
 import {
-  IsSwaggerEnum,
   IsSwaggerFinancialDecimal,
+  IsSwaggerString,
 } from 'src/decorator/swagger.decorator';
 
 export class DepositFaucetDto {
-  @IsSwaggerEnum({
-    enum: CurrencyEnum,
-    default: CurrencyEnum.USDT,
-    description: 'Loại tiền tệ cần nạp (USDT, BTC, ETH, SOL)',
+  @IsSwaggerString({
+    default: 'USDT',
+    description: 'Mã tài sản cần nạp (2-20 ký tự chữ/số, VD: USDT, BTC, ETH, SOL, ZEC)',
   })
-  currency: CurrencyEnum;
+  @Matches(/^[A-Za-z0-9]{2,20}$/, {
+    message: 'Mã tài sản phải gồm 2-20 ký tự chữ hoặc số',
+  })
+  currency: string;
 
   @IsSwaggerFinancialDecimal({
     default: '10000.00000000',

@@ -1,18 +1,20 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import { IsEnum, IsOptional } from 'class-validator';
+import { IsEnum, IsOptional, IsString, Matches } from 'class-validator';
 import {
   BalanceTypeEnum,
-  CurrencyEnum,
   LedgerDirectionEnum,
   LedgerReferenceTypeEnum,
 } from 'src/constant/trading.enum';
 import { PageOptionsDto } from '../paginate.dto';
 
 export class GetLedgerDto extends PageOptionsDto {
-  @ApiPropertyOptional({ enum: CurrencyEnum })
+  @ApiPropertyOptional({ example: 'USDT' })
   @IsOptional()
-  @IsEnum(CurrencyEnum)
-  currency?: CurrencyEnum;
+  @IsString()
+  @Matches(/^[A-Za-z0-9]{2,20}$/, {
+    message: 'Mã tài sản phải gồm 2-20 ký tự chữ hoặc số',
+  })
+  currency?: string;
 
   @ApiPropertyOptional({ enum: BalanceTypeEnum })
   @IsOptional()
@@ -33,7 +35,7 @@ export class GetLedgerDto extends PageOptionsDto {
 export class LedgerEntryResponse {
   id: number;
   accountId: number;
-  currency: CurrencyEnum;
+  currency: string;
   transactionId: string;
   referenceId: string;
   referenceType: LedgerReferenceTypeEnum;

@@ -316,5 +316,139 @@ describe('AccountService (Financial Ledger Engine)', () => {
       expect(audit.diffAvailable).toBe('2000.00000000');
     });
   });
+
+  describe('Multi-Asset Auto-Provision & Validation (Step 2.1)', () => {
+    it('should normalize valid dynamic currency codes and reject invalid ones', () => {
+      expect(service.normalizeCurrency('  zec ')).toBe('ZEC');
+      expect(service.normalizeCurrency('1000pepe')).toBe('1000PEPE');
+      expect(() => service.normalizeCurrency('')).toThrow(BadRequestException);
+      expect(() => service.normalizeCurrency('A')).toThrow(BadRequestException);
+      expect(() => service.normalizeCurrency('BTC/USDT')).toThrow(
+        BadRequestException,
+      );
+      expect(() => service.normalizeCurrency('TOOLONGCURRENCYCODE123')).toThrow(
+        BadRequestException,
+      );
+    });
+
+    it('should auto-provision a new altcoin wallet safely via INSERT ON CONFLICT DO NOTHING', async () => {
+      const createdAccount: Partial<Account> = {
+        id: 99,
+        userId: 10,
+        currency: 'ZEC',
+        availableBalance: '0.00000000',
+        lockedBalance: '0.00000000',
+      };
+
+      const insertQb: any = {
+        insert: jest.fn().mockReturnThis(),
+        into: jest.fn().mockReturnThis(),
+        values: jest.fn().mockReturnThis(),
+        orIgnore: jest.fn().mockReturnThis(),
+        execute: jest.fn().mockResolvedValue({}),
+      };
+
+      (mockEntityManager.createQueryBuilder as jest.Mock).mockReturnValue(
+        insertQb,
+      );
+      (mockEntityManager.findOne as jest.Mock)
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(createdAccount);
+
+      const account = await service.getOrCreateAccount(
+        10,
+        'zec',
+        mockEntityManager as EntityManager,
+      );
+
+      expect(insertQb.orIgnore).toHaveBeenCalledTimes(1);
+      expect(insertQb.values).toHaveBeenCalledWith({
+        userId: 10,
+        currency: 'ZEC',
+        availableBalance: '0.00000000',
+        lockedBalance: '0.00000000',
+      });
+      expect(account.currency).toBe('ZEC');
+      expect(account.availableBalance).toBe('0.00000000');
+    });
+
+    it('should settle a trade receiving a brand new altcoin (e.g. AVAX) with auto-provision and double-entry ledger', async () => {
+      const spendAccount: Partial<Account> = {
+        id: 1,
+        userId: 10,
+        currency: 'USDT',
+        availableBalance: '500.00000000',
+        lockedBalance: '200.00000000',
+      };
+      const receiveAccount: Partial<Account> = {
+        id: 42,
+        userId: 10,
+        currency: 'AVAX',
+        availableBalance: '0.00000000',
+        lockedBalance: '0.00000000',
+      };
+
+      const selectSpendQb: any = {
+        setLock: jest.fn().mockReturnThis(),
+        where: jest.fn().mockReturnThis(),
+        getOne: jest.fn().mockResolvedValue(spendAccount),
+      };
+      const insertReceiveQb: any = {
+        insert: jest.fn().mockReturnThis(),
+        into: jest.fn().mockReturnThis(),
+        values: jest.fn().mockReturnThis(),
+        orIgnore: jest.fn().mockReturnThis(),
+        execute: jest.fn().mockResolvedValue({}),
+      };
+      const selectReceiveQb: any = {
+        setLock: jest.fn().mockReturnThis(),
+        where: jest.fn().mockReturnThis(),
+        getOne: jest.fn().mockResolvedValue(receiveAccount),
+      };
+
+      (mockEntityManager.createQueryBuilder as jest.Mock)
+        .mockReturnValueOnce(selectSpendQb)
+        .mockReturnValueOnce(insertReceiveQb)
+        .mockReturnValueOnce(selectReceiveQb);
+
+      (mockEntityManager.findOne as jest.Mock)
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(receiveAccount);
+
+      await service.settleTrade(
+        10,
+        'usdt',
+        '100.00000000',
+        'avax',
+        '3.50000000',
+        'TRADE-9001',
+        'TX-9001',
+        mockEntityManager as EntityManager,
+      );
+
+      expect(spendAccount.lockedBalance).toBe('100.00000000');
+      expect(receiveAccount.availableBalance).toBe('3.50000000');
+      expect(insertReceiveQb.orIgnore).toHaveBeenCalledTimes(1);
+      expect(mockEntityManager.save).toHaveBeenCalledWith(
+        LedgerEntry,
+        expect.arrayContaining([
+          expect.objectContaining({
+            accountId: 1,
+            direction: LedgerDirectionEnum.DEBIT,
+            balanceType: BalanceTypeEnum.LOCKED,
+            amount: '100.00000000',
+            balanceAfter: '100.00000000',
+          }),
+          expect.objectContaining({
+            accountId: 42,
+            direction: LedgerDirectionEnum.CREDIT,
+            balanceType: BalanceTypeEnum.AVAILABLE,
+            amount: '3.50000000',
+            balanceAfter: '3.50000000',
+          }),
+        ]),
+      );
+    });
+  });
 });
 

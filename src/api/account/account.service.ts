@@ -27,28 +27,65 @@ import { randomUUID } from 'crypto';
 
 @Injectable()
 export class AccountService {
+  private static readonly CURRENCY_REGEX = /^[A-Z0-9]{2,20}$/;
+
   constructor(private readonly dataSource: DataSource) {}
 
   /**
-   * Lấy hoặc tự động khởi tạo tài khoản nếu chưa tồn tại
+   * Chuẩn hóa và xác thực mã tài sản đa coin (VD: USDT, BTC, ZEC, 1000PEPE)
+   */
+  normalizeCurrency(currency: string): string {
+    const normalized = (currency || '').trim().toUpperCase();
+    if (!AccountService.CURRENCY_REGEX.test(normalized)) {
+      throw new BadRequestException(
+        `Mã tài sản không hợp lệ: "${currency}". Chỉ chấp nhận 2-20 ký tự chữ/số viết hoa.`,
+      );
+    }
+    return normalized;
+  }
+
+  /**
+   * Lấy hoặc tự động khởi tạo ví tài sản (0.00000000) an toàn dưới concurrency.
+   * Sử dụng INSERT ... ON CONFLICT DO NOTHING (orIgnore) tránh race condition làm abort PG transaction.
    */
   async getOrCreateAccount(
     userId: number,
-    currency: CurrencyEnum,
+    currency: string,
     manager: EntityManager,
   ): Promise<Account> {
+    const normalizedCurrency = this.normalizeCurrency(currency);
+
     let account = await manager.findOne(Account, {
-      where: { userId, currency },
+      where: { userId, currency: normalizedCurrency },
     });
 
     if (!account) {
-      account = manager.create(Account, {
-        userId,
-        currency,
-        availableBalance: '0.00000000',
-        lockedBalance: '0.00000000',
+      await manager
+        .createQueryBuilder()
+        .insert()
+        .into(Account)
+        .values({
+          userId,
+          currency: normalizedCurrency,
+          availableBalance: '0.00000000',
+          lockedBalance: '0.00000000',
+        })
+        .orIgnore()
+        .execute();
+
+      account = await manager.findOne(Account, {
+        where: { userId, currency: normalizedCurrency },
       });
-      account = await manager.save(Account, account);
+
+      if (!account) {
+        account = manager.create(Account, {
+          userId,
+          currency: normalizedCurrency,
+          availableBalance: '0.00000000',
+          lockedBalance: '0.00000000',
+        });
+        account = await manager.save(Account, account);
+      }
     }
 
     return account;
@@ -98,6 +135,7 @@ export class AccountService {
     userId: number,
     dto: DepositFaucetDto,
   ): Promise<{ account: Account; ledgerEntry: LedgerEntry }> {
+    const currency = this.normalizeCurrency(dto.currency);
     const depositAmount = new BigNumber(dto.amount);
     if (!depositAmount.isGreaterThan(0)) {
       throw new BadRequestException('Số tiền nạp phải lớn hơn 0');
@@ -106,8 +144,8 @@ export class AccountService {
     const txId = randomUUID();
 
     return await this.dataSource.transaction(async (manager) => {
-      // 1. Đảm bảo account tồn tại
-      await this.getOrCreateAccount(userId, dto.currency, manager);
+      // 1. Đảm bảo account tồn tại (tự mở ví 0.00000000 nếu coin mới)
+      await this.getOrCreateAccount(userId, currency, manager);
 
       // 2. Lock bản ghi account bằng Pessimistic Write Lock (SELECT ... FOR UPDATE)
       const account = await manager
@@ -115,7 +153,7 @@ export class AccountService {
         .setLock('pessimistic_write')
         .where('acc.user_id = :userId AND acc.currency = :currency', {
           userId,
-          currency: dto.currency,
+          currency,
         })
         .getOne();
 
@@ -141,7 +179,7 @@ export class AccountService {
         direction: LedgerDirectionEnum.CREDIT,
         amount: depositAmount.toFixed(8),
         balanceAfter: newAvailable,
-        note: `Sandbox faucet deposit ${depositAmount.toFixed(8)} ${dto.currency}`,
+        note: `Sandbox faucet deposit ${depositAmount.toFixed(8)} ${currency}`,
       });
 
       await manager.save(LedgerEntry, ledgerEntry);
@@ -156,12 +194,13 @@ export class AccountService {
    */
   async lockBalance(
     userId: number,
-    currency: CurrencyEnum,
+    currency: string,
     amount: string,
     referenceId: string,
     transactionId?: string,
     externalManager?: EntityManager,
   ): Promise<{ account: Account; ledgerEntries: LedgerEntry[] }> {
+    const normalizedCurrency = this.normalizeCurrency(currency);
     const lockAmount = new BigNumber(amount);
     if (!lockAmount.isGreaterThan(0)) {
       throw new BadRequestException('Số tiền khóa phải lớn hơn 0');
@@ -176,20 +215,20 @@ export class AccountService {
         .setLock('pessimistic_write')
         .where('acc.user_id = :userId AND acc.currency = :currency', {
           userId,
-          currency,
+          currency: normalizedCurrency,
         })
         .getOne();
 
       if (!account) {
         throw new NotFoundException(
-          `Không tìm thấy tài khoản cho đồng ${currency}`,
+          `Không tìm thấy tài khoản cho đồng ${normalizedCurrency}`,
         );
       }
 
       const currentAvailable = new BigNumber(account.availableBalance);
       if (currentAvailable.isLessThan(lockAmount)) {
         throw new BadRequestException(
-          `Số dư khả dụng không đủ: Cần ${lockAmount.toFixed(8)} ${currency}, hiện có ${currentAvailable.toFixed(8)} ${currency}`,
+          `Số dư khả dụng không đủ: Cần ${lockAmount.toFixed(8)} ${normalizedCurrency}, hiện có ${currentAvailable.toFixed(8)} ${normalizedCurrency}`,
         );
       }
 
@@ -246,12 +285,13 @@ export class AccountService {
    */
   async unlockBalance(
     userId: number,
-    currency: CurrencyEnum,
+    currency: string,
     amount: string,
     referenceId: string,
     transactionId?: string,
     externalManager?: EntityManager,
   ): Promise<{ account: Account; ledgerEntries: LedgerEntry[] }> {
+    const normalizedCurrency = this.normalizeCurrency(currency);
     const unlockAmount = new BigNumber(amount);
     if (!unlockAmount.isGreaterThan(0)) {
       throw new BadRequestException('Số tiền mở khóa phải lớn hơn 0');
@@ -265,13 +305,13 @@ export class AccountService {
         .setLock('pessimistic_write')
         .where('acc.user_id = :userId AND acc.currency = :currency', {
           userId,
-          currency,
+          currency: normalizedCurrency,
         })
         .getOne();
 
       if (!account) {
         throw new NotFoundException(
-          `Không tìm thấy tài khoản cho đồng ${currency}`,
+          `Không tìm thấy tài khoản cho đồng ${normalizedCurrency}`,
         );
       }
 
@@ -333,14 +373,16 @@ export class AccountService {
    */
   async settleTrade(
     userId: number,
-    spendCurrency: CurrencyEnum,
+    spendCurrency: string,
     spendAmount: string,
-    receiveCurrency: CurrencyEnum,
+    receiveCurrency: string,
     receiveAmount: string,
     referenceId: string,
     transactionId?: string,
     externalManager?: EntityManager,
   ): Promise<void> {
+    const normalizedSpend = this.normalizeCurrency(spendCurrency);
+    const normalizedReceive = this.normalizeCurrency(receiveCurrency);
     const txId = transactionId || randomUUID();
     const spendBN = new BigNumber(spendAmount);
     const receiveBN = new BigNumber(receiveAmount);
@@ -352,13 +394,13 @@ export class AccountService {
         .setLock('pessimistic_write')
         .where('acc.user_id = :userId AND acc.currency = :currency', {
           userId,
-          currency: spendCurrency,
+          currency: normalizedSpend,
         })
         .getOne();
 
       if (!spendAccount) {
         throw new NotFoundException(
-          `Không tìm thấy tài khoản chi trả ${spendCurrency}`,
+          `Không tìm thấy tài khoản chi trả ${normalizedSpend}`,
         );
       }
 
@@ -378,13 +420,13 @@ export class AccountService {
         direction: LedgerDirectionEnum.DEBIT,
         amount: spendBN.toFixed(8),
         balanceAfter: newSpendLocked,
-        note: `Settle trade ${referenceId}: spent ${spendBN.toFixed(8)} ${spendCurrency}`,
+        note: `Settle trade ${referenceId}: spent ${spendBN.toFixed(8)} ${normalizedSpend}`,
       });
 
-      // 2. Cộng tiền nhận được vào available (receiveCurrency)
+      // 2. Cộng tiền nhận được vào available (receiveCurrency) - tự mở ví nếu là coin mới
       const receiveAccount = await this.getOrCreateAccount(
         userId,
-        receiveCurrency,
+        normalizedReceive,
         manager,
       );
 
@@ -412,7 +454,7 @@ export class AccountService {
         direction: LedgerDirectionEnum.CREDIT,
         amount: receiveBN.toFixed(8),
         balanceAfter: newReceiveAvailable,
-        note: `Settle trade ${referenceId}: received ${receiveBN.toFixed(8)} ${receiveCurrency}`,
+        note: `Settle trade ${referenceId}: received ${receiveBN.toFixed(8)} ${normalizedReceive}`,
       });
 
       await manager.save(LedgerEntry, [spendLedger, receiveLedger]);
@@ -431,10 +473,11 @@ export class AccountService {
    */
   async auditAccount(
     userId: number,
-    currency: CurrencyEnum,
+    currency: string,
   ): Promise<AuditAccountResponse> {
+    const normalizedCurrency = this.normalizeCurrency(currency);
     const account = await this.dataSource.getRepository(Account).findOne({
-      where: { userId, currency },
+      where: { userId, currency: normalizedCurrency },
     });
 
     if (!account) {
@@ -489,7 +532,7 @@ export class AccountService {
     return {
       accountId: account.id,
       userId,
-      currency,
+      currency: normalizedCurrency,
       isConsistent,
       storedAvailableBalance: storedAvailable.toFixed(8),
       calculatedAvailableFromLedger: calcAvailable.toFixed(8),
@@ -516,7 +559,9 @@ export class AccountService {
       .where('acc.user_id = :userId', { userId });
 
     if (query.currency) {
-      qb.andWhere('acc.currency = :currency', { currency: query.currency });
+      qb.andWhere('acc.currency = :currency', {
+        currency: this.normalizeCurrency(query.currency),
+      });
     }
     if (query.balanceType) {
       qb.andWhere('le.balance_type = :balanceType', {

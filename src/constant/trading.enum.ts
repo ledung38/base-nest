@@ -47,5 +47,21 @@ export enum OrderStatusEnum {
 export enum BotTypeEnum {
   GRID_TRADING = 'GRID_TRADING',
   ALPHA_SIGNAL = 'ALPHA_SIGNAL',
+  PORTFOLIO_REBALANCE = 'PORTFOLIO_REBALANCE',
+}
+
+export enum MarketModeEnum {
+  SPOT = 'SPOT',
+  FUTURES = 'FUTURES',
+}
+
+export enum PositionSideEnum {
+  LONG = 'LONG',
+  SHORT = 'SHORT',
+}
+
+export enum MarginModeEnum {
+  ISOLATED = 'ISOLATED',
+  CROSS = 'CROSS',
 }
 

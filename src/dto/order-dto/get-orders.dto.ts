@@ -1,9 +1,10 @@
 import { ApiProperty } from '@nestjs/swagger';
 import {
-  CurrencyEnum,
+  MarketModeEnum,
   OrderSideEnum,
   OrderStatusEnum,
   OrderTypeEnum,
+  PositionSideEnum,
 } from 'src/constant/trading.enum';
 import { IsSwaggerEnum, IsSwaggerString } from 'src/decorator/swagger.decorator';
 import { PageOptionsDto } from '../paginate.dto';
@@ -50,11 +51,23 @@ export class OrderResponseDto {
   @ApiProperty({ example: '0.00000000' })
   filledQuantity: string;
 
-  @ApiProperty({ enum: CurrencyEnum })
-  lockedCurrency: CurrencyEnum;
+  @ApiProperty({ example: 'USDT' })
+  lockedCurrency: string;
 
   @ApiProperty({ example: '6500.00000000' })
   lockedAmount: string;
+
+  @ApiProperty({ enum: MarketModeEnum, default: MarketModeEnum.SPOT })
+  marketMode?: MarketModeEnum;
+
+  @ApiProperty({ enum: PositionSideEnum, nullable: true })
+  positionSide?: PositionSideEnum | null;
+
+  @ApiProperty({ example: 1 })
+  leverage?: number;
+
+  @ApiProperty({ example: false })
+  reduceOnly?: boolean;
 
   @ApiProperty({ enum: OrderStatusEnum })
   status: OrderStatusEnum;

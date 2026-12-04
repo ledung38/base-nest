@@ -15,7 +15,6 @@ import {
   TradeDomainEvent,
 } from 'src/api/order/order.interface';
 import {
-  CurrencyEnum,
   OrderSideEnum,
   OrderStatusEnum,
   OrderTypeEnum,
@@ -245,8 +244,8 @@ export class MatchingService implements OnModuleInit {
       throw new NotFoundException(`Symbol ${fill.symbol} không hợp lệ`);
     }
 
-    const baseCurrency = symInfo.baseCurrency as CurrencyEnum;
-    const quoteCurrency = symInfo.quoteCurrency as CurrencyEnum;
+    const baseCurrency: string = symInfo.baseCurrency;
+    const quoteCurrency: string = symInfo.quoteCurrency;
 
     let savedTrade!: Trade;
 

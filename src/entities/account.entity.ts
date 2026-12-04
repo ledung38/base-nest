@@ -13,11 +13,11 @@ export class Account extends AbstractTimeEntity {
 
   @Column({
     name: 'currency',
-    type: 'enum',
-    enum: CurrencyEnum,
+    type: 'varchar',
+    length: 20,
     default: CurrencyEnum.USDT,
   })
-  currency: CurrencyEnum;
+  currency: string;
 
   @Column({
     name: 'available_balance',

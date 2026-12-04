@@ -1,6 +1,5 @@
 import { Body, Get, Param, Post, Query, Req } from '@nestjs/common';
 import { ApiOperation } from '@nestjs/swagger';
-import { CurrencyEnum } from 'src/constant/trading.enum';
 import { ApiHandleResponse, ApiPaginatedResponse } from 'src/decorator/api.decorator';
 import { IsAuthController } from 'src/decorator/auth.decorator';
 import { AuditAccountResponse } from 'src/dto/account-dto/audit-account.dto';
@@ -16,7 +15,7 @@ export class AccountController {
 
   @Get('/balances')
   @ApiOperation({
-    summary: 'Lấy danh sách số dư tất cả các loại tiền (USDT, BTC, ETH, SOL)',
+    summary: 'Lấy danh sách số dư tất cả các loại tài sản của người dùng (USDT, BTC, ETH, SOL và các altcoin đã giao dịch)',
     description: 'Bao gồm available_balance, locked_balance và total_balance tính bằng BigNumber',
   })
   @ApiHandleResponse({
@@ -64,7 +63,7 @@ export class AccountController {
   })
   async auditAccount(
     @Req() req: RequestAuth,
-    @Param('currency') currency: CurrencyEnum,
+    @Param('currency') currency: string,
   ) {
     return await this.accountService.auditAccount(req.user.userId, currency);
   }

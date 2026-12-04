@@ -1,5 +1,4 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { CurrencyEnum } from 'src/constant/trading.enum';
 
 export class AuditAccountResponse {
   @ApiProperty()
@@ -8,8 +7,8 @@ export class AuditAccountResponse {
   @ApiProperty()
   userId: number;
 
-  @ApiProperty({ enum: CurrencyEnum })
-  currency: CurrencyEnum;
+  @ApiProperty({ example: 'USDT' })
+  currency: string;
 
   @ApiProperty({ description: 'Đạt chuẩn toàn vẹn sổ cái (không lệch dù chỉ 1 xu)' })
   isConsistent: boolean;

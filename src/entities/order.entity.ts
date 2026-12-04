@@ -1,9 +1,10 @@
 import { EntityNameConst } from 'src/constant/entity-name';
 import {
-  CurrencyEnum,
+  MarketModeEnum,
   OrderSideEnum,
   OrderStatusEnum,
   OrderTypeEnum,
+  PositionSideEnum,
 } from 'src/constant/trading.enum';
 import { Column, Entity, Index, JoinColumn, ManyToOne } from 'typeorm';
 import { Admin } from './admin.entity';
@@ -64,10 +65,10 @@ export class Order extends AbstractTimeEntity {
 
   @Column({
     name: 'locked_currency',
-    type: 'enum',
-    enum: CurrencyEnum,
+    type: 'varchar',
+    length: 20,
   })
-  lockedCurrency: CurrencyEnum;
+  lockedCurrency: string;
 
   @Column({
     name: 'locked_amount',
@@ -77,6 +78,36 @@ export class Order extends AbstractTimeEntity {
     default: '0.00000000',
   })
   lockedAmount: string;
+
+  @Column({
+    name: 'market_mode',
+    type: 'varchar',
+    length: 16,
+    default: MarketModeEnum.SPOT,
+  })
+  marketMode: MarketModeEnum;
+
+  @Column({
+    name: 'position_side',
+    type: 'varchar',
+    length: 10,
+    nullable: true,
+  })
+  positionSide: PositionSideEnum | null;
+
+  @Column({
+    name: 'leverage',
+    type: 'smallint',
+    default: 1,
+  })
+  leverage: number;
+
+  @Column({
+    name: 'reduce_only',
+    type: 'boolean',
+    default: false,
+  })
+  reduceOnly: boolean;
 
   @Column({
     name: 'status',

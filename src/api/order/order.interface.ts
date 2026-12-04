@@ -1,5 +1,4 @@
 import {
-  CurrencyEnum,
   OrderSideEnum,
   OrderStatusEnum,
   OrderTypeEnum,
@@ -15,7 +14,7 @@ export interface OrderQueueMessage {
   type: OrderTypeEnum;
   price: string;
   quantity: string;
-  lockedCurrency: CurrencyEnum;
+  lockedCurrency: string;
   requiredLockAmount: string;
   enqueuedAt: number;
 }
@@ -36,7 +35,7 @@ export interface OrderDomainEvent {
   type: OrderTypeEnum;
   price: string;
   quantity: string;
-  lockedCurrency: CurrencyEnum;
+  lockedCurrency: string;
   lockedAmount: string;
   status: OrderStatusEnum;
   rejectReason?: string | null;

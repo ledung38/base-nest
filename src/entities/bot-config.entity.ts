@@ -1,5 +1,5 @@
 import { EntityNameConst } from 'src/constant/entity-name';
-import { BotTypeEnum } from 'src/constant/trading.enum';
+import { BotTypeEnum, MarketModeEnum } from 'src/constant/trading.enum';
 import { Column, Entity, Index, JoinColumn, ManyToOne } from 'typeorm';
 import { Admin } from './admin.entity';
 import { AbstractTimeEntity } from './entity.interface';
@@ -28,6 +28,21 @@ export class BotConfig extends AbstractTimeEntity {
 
   @Column({ name: 'is_active', type: 'boolean', default: false })
   isActive: boolean;
+
+  @Column({
+    name: 'market_mode',
+    type: 'varchar',
+    length: 16,
+    default: MarketModeEnum.SPOT,
+  })
+  marketMode: MarketModeEnum;
+
+  @Column({
+    name: 'leverage',
+    type: 'smallint',
+    default: 1,
+  })
+  leverage: number;
 
   @Column({
     name: 'realized_pnl',

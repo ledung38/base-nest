@@ -1,12 +1,11 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { CurrencyEnum } from 'src/constant/trading.enum';
 
 export class AccountBalanceItemResponse {
   @ApiProperty()
   id: number;
 
-  @ApiProperty({ enum: CurrencyEnum })
-  currency: CurrencyEnum;
+  @ApiProperty({ example: 'USDT' })
+  currency: string;
 
   @ApiProperty({ example: '10000.00000000' })
   availableBalance: string;
