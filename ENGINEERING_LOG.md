@@ -637,6 +637,46 @@ Viết lại các tổ hợp chỉ báo (`TA-Lib`: `EMA`, `WMA/HMA`, `MACD`, `RS
    - **Chặn tín hiệu cũ (Staleness Guard)**: Tự động bỏ qua tín hiệu có `now - candleCloseTime > maxStalenessMs` (mặc định 15s cho `1m`, 30s cho `5m`, ...) tránh xả lệnh cũ sau sự cố mạng.
    - **Cô lập lỗi theo từng bot**: Lỗi nghiệp vụ của 1 user (vd thiếu số dư) được log & bỏ qua riêng bot đó, không NACK làm độc queue của các bot khác.
 
+---
+
+### ADR 25: Mở Khóa Đa Tài Sản (Multi-Asset Ledger + Futures-Ready Schema) & Dynamic Market Hub (`UniverseService` + `!miniTicker@arr`)
+
+#### Bối cảnh:
+Để chạy chiến lược Quant trên các rổ thanh khoản lớn (`TOP10`, `TOP20`, `TOP30`, `TOP50`, `TOP100`, `ALL`) tương thích 1:1 với `BQSim`, thiết kế cũ gặp 4 nút thắt:
+1. `account.currency` và `order.locked_currency` bị khóa cứng ở Postgres `ENUM(USDT, BTC, ETH, SOL)`.
+2. `CandleAggregatorService` và `MatchingService` hardcode đúng 3 cặp tiền; nếu mở `@trade` cho 100 coin sẽ tạo 5,000–15,000 msg/s làm nghẽn Event Loop Node.js trên máy host $\le 8\text{GB RAM}$.
+3. Thiếu chuẩn đồng bộ rổ `TOP10..TOP100` theo ngày (`00:00 UTC`) giữa NestJS và `quant-worker`, cũng như thiếu schema cô lập vị thế cho từng bot và dự phòng mở rộng Futures sau này.
+
+#### Quyết định kiến trúc:
+1. **Multi-Asset Ledger & Futures-Ready Schema (`1760000000000-multi-asset-and-bot-position.ts`)**:
+   - Chuyển `account.currency` và `order.locked_currency` từ `ENUM` sang `varchar(20)` + chuẩn hóa `normalizeCurrency()` (`^[A-Z0-9]{2,20}$`).
+   - `AccountService.getOrCreateAccount()` dùng `INSERT ... ON CONFLICT DO NOTHING` (`orIgnore()`) kết hợp `SELECT FOR UPDATE` để tự động mở ví `0.00000000` an toàn dưới concurrency khi user/bot lần đầu giao dịch altcoin mới, giữ nguyên 100% Double-Entry Ledger và `BigNumber.js`.
+   - Bổ sung bảng **`bot_position`** (unique `(bot_id, symbol, market_mode, position_side)`, dự phòng sẵn `leverage`, `margin_mode`, `isolated_margin`, `liquidation_price`, `unrealized_pnl`), bảng **`universe_snapshot`** (PK `(universe_name, snapshot_date, market_mode)`), và cột dự phòng Futures (`market_mode`, `position_side`, `leverage`, `reduce_only`) trên `order` / `bot_config`.
+2. **Dynamic Market Hub (`UniverseService` + 3 Luồng Dữ Liệu Tách Biệt)**:
+   - `UniverseService` đồng bộ danh sách cặp Spot USDT từ `/api/v3/exchangeInfo` (chung blacklist Stablecoin/Fiat `STABLECOIN_BASE_BLACKLIST` với `BQSim`) và cron hằng ngày `00:00:05 UTC` tính 20-day `quoteVolume` (`minAdv = 1,000,000 USDT/ngày`) bằng `BigNumber.js`, lưu `ALL, TOP10..TOP100` vào `universe_snapshot` + RAM cache (`GET /api/market/universe`, `GET /api/market/universes`).
+   - **Tối ưu 3 luồng WS**: giữ `@trade` cho 3 coin UI sâu (`BTC/ETH/SOL`), thêm **1 stream duy nhất `!miniTicker@arr`** (1 gói/giây) cấp giá live toàn sàn ~400 cặp Spot USDT cho Matching Engine, và mở **`@kline_<interval>` theo nhu cầu (Demand-Driven)** cho hợp nhất `(universe × interval)` của các bot đang bật (bổ sung thêm khung `'4h'`).
+   - **Monotonic Timestamp Guard**: `CandleAggregatorService.updateReferencePrice()` chỉ cập nhật `latestTicks` nếu `eventTime >= existing.timestamp` (tuyệt đối không để `!miniTicker@arr` 1s ghi đè ngược lên `@trade` ~50ms), đồng thời tách `onPriceUpdate()` riêng khỏi `onTick()` để không spam 400 msg/s vào Centrifugo.
+   - **Lazy-Init Orderbook**: `MatchingService.getOrCreateOrderBook()` chỉ cấp phát `OrderBook` khi altcoin thực sự có lệnh, không tốn RAM cho 400 orderbook rỗng.
+
+---
+
+### ADR 26: Multi-Alpha & Combo Portfolio Engine (`BarCloseBarrier` + Internal Netting + `PortfolioRebalancerService`)
+
+#### Bối cảnh:
+Đội ngũ Quant vận hành cả chiến lược **Single Alpha** lẫn **Bot Combo ghép nhiều Alpha** (tỷ trọng đều hoặc `%` tùy chỉnh) trên nhiều Universe và nhiều khung thời gian (`5m`, `15m`, `1h`, `4h`, `1d`). Nếu từng alpha thành phần tự bắn lệnh độc lập sẽ gây tự mua/bán chéo tốn phí; đồng thời nếu 2 bot chạy chung 1 ví tổng `account` thì Bot A có thể bán nhầm coin của Bot B.
+
+#### Quyết định kiến trúc:
+1. **Quant Plane (`quant-worker/` nối trực tiếp `BQSim`, không copy-paste logic)**:
+   - Cấu hình khai báo đa chiến lược tại `quant-worker/strategies_config.json` (hỗ trợ cả `SPOT_LONG_ONLY` lẫn `FUTURES_LONG_SHORT`).
+   - **`BarCloseBarrier`** (`bar_close_barrier.py`): gom nến chốt trên Kafka `market.candles` theo `(strategy_code, interval, open_time)`, kích hoạt ngay khi đủ 100% mã của Universe (`COMPLETE`) hoặc khi hết grace timeout `3.0s` (`TIMEOUT`), bảo đảm **at-most-once** (bỏ qua mã trễ sau khi đã bắn).
+   - **`BQSimModuleLoader` & `PortfolioComboEngine`** (`bqsim_adapter.py`): xây ma trận `global_data` chuẩn `BQSim`, nạp trực tiếp file Alpha & Transform từ `BQSIM_PATH`, chạy **Internal Netting** (cộng dồn các alpha thành phần đã chuẩn hóa L1 theo trọng số trước khi đặt lệnh), áp `SPOT_LONG_ONLY` + `max_weight` + `Decimal(ROUND_DOWN)` 8 chữ số, rồi publish **1 message `TargetPortfolioPayload` duy nhất** vào RabbitMQ `trading.rebalance`.
+2. **Execution Plane (`PortfolioRebalancerService` + RabbitMQ `trading.rebalance`)**:
+   - Khai báo durable queue `trading.rebalance` + DLX `rebalance.dlx` / DLQ `trading.rebalance.dlq` với **`prefetch = 1` & Manual Ack** (xử lý tuần tự từng đợt rebalance, tránh 2 đợt chạy song song đọc cùng `bot_position` cũ).
+   - **Sell-First $\rightarrow$ Buy-After**: bán toàn bộ mã giảm tỷ trọng & mã bị loại khỏi rổ (`target = 0`) để giải phóng USDT trước khi đặt lệnh mua mã mới; toàn bộ tính toán dùng `BigNumber.js` + `ROUND_DOWN`.
+   - **Các lớp bảo vệ**: `Staleness Guard`, `Min Notional` (`>= 10 USDT`), `Turnover Deadband` (`2%`, có ngoại lệ cho `isFullExit` để không đọng coin bị loại), `Idempotency-Key` xác định trước $\le 64$ ký tự (`reb-<botId>-<sha256[:32]>`), và cô lập tuyệt đối vị thế trong `bot_position` (mở API `GET /api/bots/:id/positions` kèm mark-to-market Unrealized PnL).
+   - **Demand-Driven Lifecycle**: `startBot` / `stopBot` tự động đồng bộ danh sách `(universe × interval)` sang `BinanceIngestionService.syncDemandKlineTargets()`.
+
+
 
 
 

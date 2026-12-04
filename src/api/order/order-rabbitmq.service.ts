@@ -14,7 +14,6 @@ import {
 import { ENV } from 'src/config/environment';
 import {
   AnyDomainEvent,
-  OrderDomainEvent,
   OrderQueueHandler,
   OrderQueueMessage,
 } from './order.interface';

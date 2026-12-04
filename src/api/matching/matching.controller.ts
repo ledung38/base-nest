@@ -2,7 +2,6 @@ import {
   Get,
   HttpStatus,
   Param,
-  ParseIntPipe,
   Query,
   Req,
 } from '@nestjs/common';

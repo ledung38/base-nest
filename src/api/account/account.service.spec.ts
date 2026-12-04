@@ -1,6 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
-import BigNumber from 'bignumber.js';
 import {
   BalanceTypeEnum,
   CurrencyEnum,

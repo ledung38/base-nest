@@ -1,6 +1,5 @@
 import {
   MarketKafkaService,
-  SYMBOL_PARTITIONS,
   getPartitionForSymbol,
 } from './market-kafka.service';
 import { Candlestick, MarketTick } from './market.interface';
