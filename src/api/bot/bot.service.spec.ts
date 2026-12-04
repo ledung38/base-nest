@@ -7,6 +7,7 @@ describe('BotService (Algorithmic Trading Bot Manager)', () => {
   let mockBotConfigRepo: any;
   let mockGridWorker: any;
   let mockSignalWorker: any;
+  let mockPortfolioRebalancer: any;
   let mockRabbitmqService: any;
 
   beforeEach(() => {
@@ -42,9 +43,33 @@ describe('BotService (Algorithmic Trading Bot Manager)', () => {
       }),
     };
 
+    mockPortfolioRebalancer = {
+      startBot: jest.fn().mockResolvedValue(undefined),
+      stopBot: jest.fn().mockResolvedValue(undefined),
+      handleRebalance: jest.fn().mockResolvedValue('ACK'),
+      getBotPositions: jest.fn().mockResolvedValue([]),
+      getStatus: jest.fn().mockReturnValue({
+        activePortfolioBots: 1,
+        totalRebalancesReceived: 2,
+        totalRebalancesExecuted: 2,
+        totalSellOrdersTriggered: 1,
+        totalBuyOrdersTriggered: 2,
+        totalSkippedStale: 0,
+        totalSkippedDuplicate: 0,
+        totalSkippedDeadband: 0,
+        totalSkippedMinNotional: 0,
+        totalSkippedNoMatch: 0,
+        totalOrderErrors: 0,
+        lastRebalanceId: 'combo_spot_v1:TOP30:1h:1795478400000',
+        lastRebalanceLatencyMs: 620,
+        lastQueueLagMs: 15,
+      }),
+    };
+
     mockRabbitmqService = {
       registerEventConsumer: jest.fn().mockResolvedValue(undefined),
       registerSignalConsumer: jest.fn().mockResolvedValue(undefined),
+      registerRebalanceConsumer: jest.fn().mockResolvedValue(undefined),
     };
 
     service = new BotService(
@@ -52,6 +77,7 @@ describe('BotService (Algorithmic Trading Bot Manager)', () => {
       mockGridWorker,
       mockSignalWorker,
       mockRabbitmqService,
+      mockPortfolioRebalancer,
     );
   });
 
@@ -65,6 +91,9 @@ describe('BotService (Algorithmic Trading Bot Manager)', () => {
         expect.any(Function),
       );
       expect(mockRabbitmqService.registerSignalConsumer).toHaveBeenCalledWith(
+        expect.any(Function),
+      );
+      expect(mockRabbitmqService.registerRebalanceConsumer).toHaveBeenCalledWith(
         expect.any(Function),
       );
     });
@@ -186,6 +215,40 @@ describe('BotService (Algorithmic Trading Bot Manager)', () => {
 
       expect(mockGridWorker.startBot).toHaveBeenCalledWith(activeBots[0]);
       expect(mockSignalWorker.startBot).toHaveBeenCalledWith(activeBots[1]);
+    });
+
+    it('should create, start, stop, and fetch positions for PORTFOLIO_REBALANCE bots', async () => {
+      const dto = {
+        name: 'Combo Spot TOP30 1h',
+        botType: BotTypeEnum.PORTFOLIO_REBALANCE,
+        parameters: {
+          strategyCode: 'combo_spot_v1',
+          universe: 'TOP30',
+          candleInterval: '1h',
+          budgetUsdt: '10000.00000000',
+        },
+      };
+
+      const created = await service.createBot(10, dto);
+      expect(created.symbol).toBe('TOP30');
+      expect(created.botType).toBe(BotTypeEnum.PORTFOLIO_REBALANCE);
+
+      mockBotConfigRepo.findOne.mockResolvedValue({ ...created, id: 1, isActive: false });
+      const started = await service.startBot(10, 1);
+      expect(started.isActive).toBe(true);
+      expect(mockPortfolioRebalancer.startBot).toHaveBeenCalled();
+
+      mockBotConfigRepo.findOne.mockResolvedValue({ ...created, id: 1, isActive: true });
+      const positions = await service.getBotPositions(10, 1);
+      expect(positions).toEqual([]);
+      expect(mockPortfolioRebalancer.getBotPositions).toHaveBeenCalledWith(1);
+
+      const stopped = await service.stopBot(10, 1);
+      expect(stopped.isActive).toBe(false);
+      expect(mockPortfolioRebalancer.stopBot).toHaveBeenCalledWith(1);
+
+      const pipelineStatus = service.getSignalPipelineStatus();
+      expect(pipelineStatus.rebalance?.activePortfolioBots).toBe(1);
     });
   });
 });

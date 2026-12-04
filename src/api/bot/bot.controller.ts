@@ -28,7 +28,7 @@ export class BotController {
   @ApiOperation({
     summary: 'Tạo cấu hình bot giao dịch tự động mới',
     description:
-      'Hỗ trợ 2 chế độ: GRID_TRADING (Lưới giá tự động) hoặc ALPHA_SIGNAL (Thực thi lệnh theo tín hiệu từ Python Quant Worker)',
+      'Hỗ trợ 3 chế độ: GRID_TRADING (Lưới giá), ALPHA_SIGNAL (1 cặp coin), và PORTFOLIO_REBALANCE (Tái cân bằng danh mục đa coin từ BQSim / Python Quant Worker)',
   })
   @ApiHandleResponse({
     summary: 'Create trading bot',
@@ -65,6 +65,25 @@ export class BotController {
   })
   getSignalPipelineStatus() {
     return this.botService.getSignalPipelineStatus();
+  }
+
+  @Get('/:id/positions')
+  @ApiOperation({
+    summary: 'Lấy danh sách vị thế coin riêng của 1 bot (bot_position)',
+    description:
+      'Hiển thị sổ vị thế cô lập của bot kèm markPrice, giá trị USDT và Unrealized PnL tính bằng BigNumber',
+  })
+  @ApiHandleResponse({
+    summary: 'Get isolated bot positions',
+    type: Object,
+    httpStatus: HttpStatus.OK,
+  })
+  async getBotPositions(
+    @Param('id', ParseIntPipe) id: number,
+    @Req() req: RequestAuth,
+  ) {
+    const userId = req.user?.userId || 1;
+    return await this.botService.getBotPositions(userId, id);
   }
 
   @Get('/:id')

@@ -32,14 +32,17 @@ export class OrderRabbitmqService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(OrderRabbitmqService.name);
   private readonly dlxName = 'orders.dlx';
   private readonly signalDlxName = 'signals.dlx';
+  private readonly rebalanceDlxName = 'rebalance.dlx';
   private readonly consumerPrefetch = 10;
 
   private connection: Connection | null = null;
   private confirmChannel: ConfirmChannel | null = null;
   private consumerChannel: Channel | null = null;
   private signalConsumerChannel: Channel | null = null;
+  private rebalanceConsumerChannel: Channel | null = null;
   private orderHandler: OrderQueueHandler | null = null;
   private signalHandler: SignalQueueHandler | null = null;
+  private rebalanceHandler: SignalQueueHandler | null = null;
   private eventConsumers: EventConsumerRegistration[] = [];
 
   private isConnected = false;
@@ -84,6 +87,16 @@ export class OrderRabbitmqService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
+   * Đăng ký consumer nhận Target Portfolio Rebalance từ Python quant-worker trên queue trading.rebalance
+   */
+  async registerRebalanceConsumer(handler: SignalQueueHandler): Promise<void> {
+    this.rebalanceHandler = handler;
+    if (this.isConnected && this.connection) {
+      await this.startRebalanceConsuming();
+    }
+  }
+
+  /**
    * Kết nối RabbitMQ, khai báo Topology (Durable Queue + DLX/DLQ + Topic Exchange)
    */
   async connectBroker(): Promise<boolean> {
@@ -102,6 +115,7 @@ export class OrderRabbitmqService implements OnModuleInit, OnModuleDestroy {
         this.confirmChannel = null;
         this.consumerChannel = null;
         this.signalConsumerChannel = null;
+        this.rebalanceConsumerChannel = null;
         if (!this.isDestroyed) {
           this.logger.warn('RabbitMQ connection closed. Scheduling reconnect...');
           this.scheduleReconnect();
@@ -132,6 +146,11 @@ export class OrderRabbitmqService implements OnModuleInit, OnModuleDestroy {
       // 4b. Nếu signal consumer đã đăng ký, kích hoạt consumer trading.signals
       if (this.signalHandler) {
         await this.startSignalConsuming();
+      }
+
+      // 4c. Nếu rebalance consumer đã đăng ký, kích hoạt consumer trading.rebalance
+      if (this.rebalanceHandler) {
+        await this.startRebalanceConsuming();
       }
 
       // 5. Khởi động lại các event consumer đã đăng ký (Idempotent)
@@ -192,6 +211,64 @@ export class OrderRabbitmqService implements OnModuleInit, OnModuleDestroy {
         'x-dead-letter-routing-key': ENV.RABBITMQ.SIGNAL_DLQ,
       },
     });
+
+    // Portfolio Rebalance Queue & DLQ (cho Nhánh 2 Multi-Alpha / Combo Portfolio Engine)
+    await channel.assertExchange(this.rebalanceDlxName, 'direct', {
+      durable: true,
+    });
+    await channel.assertQueue(ENV.RABBITMQ.REBALANCE_DLQ, { durable: true });
+    await channel.bindQueue(
+      ENV.RABBITMQ.REBALANCE_DLQ,
+      this.rebalanceDlxName,
+      ENV.RABBITMQ.REBALANCE_DLQ,
+    );
+    await channel.assertQueue(ENV.RABBITMQ.REBALANCE_QUEUE, {
+      durable: true,
+      arguments: {
+        'x-dead-letter-exchange': this.rebalanceDlxName,
+        'x-dead-letter-routing-key': ENV.RABBITMQ.REBALANCE_DLQ,
+      },
+    });
+  }
+
+  /**
+   * Bắt đầu tiêu thụ Target Portfolio Rebalance từ queue trading.rebalance với Manual Ack & DLQ
+   */
+  private async startRebalanceConsuming(): Promise<void> {
+    if (!this.connection || !this.rebalanceHandler) return;
+
+    const channel = await this.connection.createChannel();
+    this.rebalanceConsumerChannel = channel;
+    await channel.prefetch(1); // Xử lý tuần tự từng đợt rebalance để bảo toàn thứ tự Sell-First -> Buy-After
+
+    const handler = this.rebalanceHandler;
+    await channel.consume(
+      ENV.RABBITMQ.REBALANCE_QUEUE,
+      async (msg: ConsumeMessage | null) => {
+        if (!msg) return;
+
+        try {
+          const payload = JSON.parse(msg.content.toString());
+          const result = await handler(payload);
+
+          if (result === 'ACK') {
+            channel.ack(msg);
+          } else {
+            channel.nack(msg, false, false);
+          }
+        } catch (err) {
+          this.logger.error(
+            `Unhandled error processing portfolio rebalance, routing to DLQ: ${(err as Error).message}`,
+          );
+          channel.nack(msg, false, false);
+        }
+      },
+      { noAck: false },
+    );
+
+    this.logger.log(
+      `Portfolio rebalance consumer active on [${ENV.RABBITMQ.REBALANCE_QUEUE}] (dlq=${ENV.RABBITMQ.REBALANCE_DLQ}, prefetch=1, manualAck=true)`,
+    );
   }
 
   /**
@@ -406,6 +483,10 @@ export class OrderRabbitmqService implements OnModuleInit, OnModuleDestroy {
 
   private async closeConnections() {
     try {
+      if (this.rebalanceConsumerChannel) {
+        await this.rebalanceConsumerChannel.close();
+        this.rebalanceConsumerChannel = null;
+      }
       if (this.signalConsumerChannel) {
         await this.signalConsumerChannel.close();
         this.signalConsumerChannel = null;
@@ -438,6 +519,8 @@ export class OrderRabbitmqService implements OnModuleInit, OnModuleDestroy {
         deadLetterQueue: ENV.RABBITMQ.ORDER_DLQ,
         signalQueue: ENV.RABBITMQ.SIGNAL_QUEUE,
         signalDeadLetterQueue: ENV.RABBITMQ.SIGNAL_DLQ,
+        rebalanceQueue: ENV.RABBITMQ.REBALANCE_QUEUE,
+        rebalanceDeadLetterQueue: ENV.RABBITMQ.REBALANCE_DLQ,
         eventExchange: ENV.RABBITMQ.EVENT_EXCHANGE,
         prefetch: this.consumerPrefetch,
       },

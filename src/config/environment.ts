@@ -30,6 +30,8 @@ export const ENV = {
     ORDER_DLQ: 'orders.dlq',
     SIGNAL_QUEUE: 'trading.signals',
     SIGNAL_DLQ: 'trading.signals.dlq',
+    REBALANCE_QUEUE: 'trading.rebalance',
+    REBALANCE_DLQ: 'trading.rebalance.dlq',
     EVENT_EXCHANGE: 'fintrade.events',
   },
   KAFKA: {

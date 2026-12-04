@@ -1,14 +1,23 @@
-import { IsBoolean, IsNotEmpty, IsObject, IsOptional } from 'class-validator';
-import { BotTypeEnum } from 'src/constant/trading.enum';
+import {
+  IsBoolean,
+  IsInt,
+  IsNotEmpty,
+  IsObject,
+  IsOptional,
+  Max,
+  Min,
+} from 'class-validator';
+import { BotTypeEnum, MarketModeEnum } from 'src/constant/trading.enum';
 import {
   IsSwaggerBoolean,
   IsSwaggerEnum,
+  IsSwaggerNumber,
   IsSwaggerString,
 } from 'src/decorator/swagger.decorator';
 
 export class CreateBotDto {
   @IsSwaggerString({
-    default: 'BTC Alpha Confluence 5m',
+    default: 'Combo Spot TOP30 1h',
     description: 'Tên định danh của bot thuật toán',
   })
   @IsNotEmpty()
@@ -16,18 +25,46 @@ export class CreateBotDto {
 
   @IsSwaggerEnum({
     enum: BotTypeEnum,
-    default: BotTypeEnum.ALPHA_SIGNAL,
+    default: BotTypeEnum.PORTFOLIO_REBALANCE,
     description:
-      'Loại chiến lược (GRID_TRADING hoặc ALPHA_SIGNAL nhận từ Python Quant Worker)',
+      'Loại chiến lược (GRID_TRADING, ALPHA_SIGNAL hoặc PORTFOLIO_REBALANCE đa coin)',
   })
   botType: BotTypeEnum;
 
-  @IsSwaggerString({
-    default: 'BTCUSDT',
-    description: 'Cặp coin giao dịch (BTCUSDT, ETHUSDT, SOLUSDT)',
-  })
-  @IsNotEmpty()
-  symbol: string;
+  @IsSwaggerString(
+    {
+      default: 'PORTFOLIO',
+      description:
+        'Cặp coin giao dịch (VD: BTCUSDT với Grid/Alpha đơn; để PORTFOLIO hoặc tên Universe với PORTFOLIO_REBALANCE)',
+    },
+    false,
+  )
+  @IsOptional()
+  symbol?: string;
+
+  @IsSwaggerEnum(
+    {
+      enum: MarketModeEnum,
+      default: MarketModeEnum.SPOT,
+      description: 'Chế độ giao dịch (SPOT mặc định, dự phòng FUTURES)',
+    },
+    false,
+  )
+  @IsOptional()
+  marketMode?: MarketModeEnum;
+
+  @IsSwaggerNumber(
+    {
+      default: 1,
+      description: 'Đòn bẩy (mặc định 1 cho Spot, dự phòng Futures)',
+    },
+    false,
+  )
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(125)
+  leverage?: number;
 
   @IsObject()
   @IsNotEmpty()

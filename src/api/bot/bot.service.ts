@@ -8,11 +8,15 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { OrderRabbitmqService } from 'src/api/order/order-rabbitmq.service';
 import { TradeDomainEvent } from 'src/api/order/order.interface';
-import { BotTypeEnum } from 'src/constant/trading.enum';
+import { BotTypeEnum, MarketModeEnum } from 'src/constant/trading.enum';
 import { CreateBotDto } from 'src/dto/bot-dto/create-bot.dto';
 import { BotConfig } from 'src/entities/bot-config.entity';
 import { Repository } from 'typeorm';
 import { SignalPipelineStatus } from './bot.interface';
+import {
+  EnrichedBotPosition,
+  PortfolioRebalancerService,
+} from './portfolio-rebalancer.service';
 import { SignalConsumerService } from './signal-consumer.service';
 import { GridTradingWorker } from './workers/grid-trading.worker';
 
@@ -27,6 +31,7 @@ export class BotService implements OnModuleInit {
     private readonly gridWorker: GridTradingWorker,
     private readonly signalWorker: SignalConsumerService,
     private readonly rabbitmqService: OrderRabbitmqService,
+    private readonly portfolioRebalancer?: PortfolioRebalancerService,
   ) {}
 
   async onModuleInit() {
@@ -50,6 +55,13 @@ export class BotService implements OnModuleInit {
     await this.rabbitmqService.registerSignalConsumer((payload) =>
       this.signalWorker.handleSignal(payload),
     );
+
+    // 4. Đăng ký consumer lắng nghe Target Portfolio Rebalance trên queue trading.rebalance
+    if (this.portfolioRebalancer && this.rabbitmqService.registerRebalanceConsumer) {
+      await this.rabbitmqService.registerRebalanceConsumer((payload) =>
+        this.portfolioRebalancer!.handleRebalance(payload),
+      );
+    }
   }
 
   /**
@@ -66,6 +78,8 @@ export class BotService implements OnModuleInit {
           await this.gridWorker.startBot(bot);
         } else if (bot.botType === BotTypeEnum.ALPHA_SIGNAL) {
           await this.signalWorker.startBot(bot);
+        } else if (bot.botType === BotTypeEnum.PORTFOLIO_REBALANCE) {
+          await this.portfolioRebalancer?.startBot(bot);
         }
       }
 
@@ -81,11 +95,23 @@ export class BotService implements OnModuleInit {
    * Tạo cấu hình Bot mới
    */
   async createBot(userId: number, dto: CreateBotDto): Promise<BotConfig> {
+    const resolvedSymbol =
+      dto.symbol?.trim().toUpperCase() ||
+      (dto.botType === BotTypeEnum.PORTFOLIO_REBALANCE
+        ? String(dto.parameters?.universe || 'PORTFOLIO').toUpperCase()
+        : '');
+
+    if (!resolvedSymbol) {
+      throw new BadRequestException('Cặp giao dịch (symbol) là bắt buộc');
+    }
+
     const bot = this.botConfigRepo.create({
       userId,
       name: dto.name,
       botType: dto.botType,
-      symbol: dto.symbol.toUpperCase(),
+      symbol: resolvedSymbol,
+      marketMode: dto.marketMode || MarketModeEnum.SPOT,
+      leverage: dto.leverage || 1,
       parameters: dto.parameters,
       isActive: false,
       realizedPnl: '0.00000000',
@@ -142,6 +168,8 @@ export class BotService implements OnModuleInit {
       await this.gridWorker.startBot(bot);
     } else if (bot.botType === BotTypeEnum.ALPHA_SIGNAL) {
       await this.signalWorker.startBot(bot);
+    } else if (bot.botType === BotTypeEnum.PORTFOLIO_REBALANCE) {
+      await this.portfolioRebalancer?.startBot(bot);
     }
 
     bot.isActive = true;
@@ -163,6 +191,8 @@ export class BotService implements OnModuleInit {
       await this.gridWorker.stopBot(bot.id);
     } else if (bot.botType === BotTypeEnum.ALPHA_SIGNAL) {
       await this.signalWorker.stopBot(bot.id);
+    } else if (bot.botType === BotTypeEnum.PORTFOLIO_REBALANCE) {
+      await this.portfolioRebalancer?.stopBot(bot.id);
     }
 
     bot.isActive = false;
@@ -181,9 +211,30 @@ export class BotService implements OnModuleInit {
   }
 
   /**
-   * Thống kê pipeline nhận tín hiệu từ Python quant-worker
+   * Lấy danh sách vị thế tách biệt (`bot_position`) kèm giá mark & Unrealized PnL của 1 bot
+   */
+  async getBotPositions(
+    userId: number,
+    botId: number,
+  ): Promise<EnrichedBotPosition[]> {
+    await this.getBotById(userId, botId);
+    if (!this.portfolioRebalancer) {
+      return [];
+    }
+    return await this.portfolioRebalancer.getBotPositions(botId);
+  }
+
+  /**
+   * Thống kê pipeline nhận tín hiệu & portfolio rebalance từ Python quant-worker
    */
   getSignalPipelineStatus(): SignalPipelineStatus {
-    return this.signalWorker.getStatus();
+    const base = this.signalWorker.getStatus();
+    if (!this.portfolioRebalancer) {
+      return base;
+    }
+    return {
+      ...base,
+      rebalance: this.portfolioRebalancer.getStatus(),
+    };
   }
 }
