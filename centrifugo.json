@@ -1,18 +1,10 @@
 {
-  "client": {
-    "allowed_origins": ["*"]
-  },
-  "http_api": {
-    "key": "fintrade-centrifugo-api-key"
-  },
-  "admin": {
-    "enabled": true,
-    "password": "Admin@123",
-    "secret": "fintrade-centrifugo-admin-secret"
-  },
-  "token": {
-    "hmac_secret_key": "fintrade-centrifugo-hmac-secret-key"
-  },
+  "allowed_origins": ["*"],
+  "api_key": "fintrade-centrifugo-api-key",
+  "token_hmac_secret_key": "fintrade-centrifugo-hmac-secret-key",
+  "admin": true,
+  "admin_password": "Admin@123",
+  "admin_secret": "fintrade-centrifugo-admin-secret",
   "namespaces": [
     {
       "name": "public",
@@ -28,4 +20,3 @@
     }
   ]
 }
-

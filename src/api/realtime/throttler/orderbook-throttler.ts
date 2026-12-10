@@ -1,4 +1,12 @@
-import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
+import {
+  Inject,
+  Injectable,
+  Logger,
+  OnModuleDestroy,
+  Optional,
+} from '@nestjs/common';
+
+export const ORDERBOOK_THROTTLE_MS = 'ORDERBOOK_THROTTLE_MS';
 
 /**
  * OrderbookThrottler (Client-side Backpressure & DOM Protection)
@@ -17,7 +25,7 @@ export class OrderbookThrottler implements OnModuleDestroy {
   private readonly activeTimers = new Map<string, NodeJS.Timeout>();
   private readonly pendingCallbacks = new Map<string, (symbol: string) => Promise<void> | void>();
 
-  constructor(throttleMs = 100) {
+  constructor(@Optional() @Inject(ORDERBOOK_THROTTLE_MS) throttleMs = 100) {
     this.defaultThrottleMs = throttleMs;
   }
 

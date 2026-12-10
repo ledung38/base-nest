@@ -1,3 +1,4 @@
+import { Test } from '@nestjs/testing';
 import { OrderbookThrottler } from './orderbook-throttler';
 
 describe('OrderbookThrottler (DOM Protection & Backpressure Throttle)', () => {
@@ -75,5 +76,15 @@ describe('OrderbookThrottler (DOM Protection & Backpressure Throttle)', () => {
 
     throttler.destroy();
     expect(throttler.getPendingTimersCount()).toBe(0);
+  });
+
+  it('should resolve cleanly via NestJS Dependency Injection without explicit throttleMs provider', async () => {
+    const moduleRef = await Test.createTestingModule({
+      providers: [OrderbookThrottler],
+    }).compile();
+
+    const injected = moduleRef.get(OrderbookThrottler);
+    expect(injected).toBeInstanceOf(OrderbookThrottler);
+    injected.destroy();
   });
 });
