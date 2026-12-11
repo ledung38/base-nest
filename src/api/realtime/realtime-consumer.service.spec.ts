@@ -141,6 +141,83 @@ describe('RealtimeConsumerService (Event Bridge & Multi-Channel Broadcast)', () 
     });
   });
 
+  describe('handleDomainEvent - Bot Realtime Events', () => {
+    it('routes bot.status, bot.position.updated, bot.equity.snapshot, and bot.execution to personal:<userId>', async () => {
+      const now = Date.now();
+
+      await service.handleDomainEvent('bot.status', {
+        event: 'bot.status',
+        botId: 10,
+        userId: 55,
+        isActive: true,
+        lastSignal: 'REB:1S/2B',
+        timestamp: now,
+      });
+
+      expect(mockRealtimeService.publish).toHaveBeenCalledWith(
+        'personal:55',
+        expect.objectContaining({
+          type: 'BOT_STATUS',
+          event: 'bot.status',
+        }),
+      );
+
+      await service.handleDomainEvent('bot.position.updated', {
+        event: 'bot.position.updated',
+        botId: 10,
+        userId: 55,
+        symbol: 'BTCUSDT',
+        quantity: '0.10000000',
+        avgEntryPrice: '95000.00000000',
+        timestamp: now,
+      });
+
+      expect(mockRealtimeService.publish).toHaveBeenCalledWith(
+        'personal:55',
+        expect.objectContaining({
+          type: 'BOT_POSITION_UPDATE',
+          event: 'bot.position.updated',
+        }),
+      );
+
+      await service.handleDomainEvent('bot.equity.snapshot', {
+        event: 'bot.equity.snapshot',
+        botId: 10,
+        userId: 55,
+        equityUsdt: '10500.00000000',
+        totalPnl: '500.00000000',
+        roiPct: '5.000000',
+        triggerSource: 'REBALANCE',
+        timestamp: now,
+      });
+
+      expect(mockRealtimeService.publish).toHaveBeenCalledWith(
+        'personal:55',
+        expect.objectContaining({
+          type: 'BOT_EQUITY_POINT',
+          event: 'bot.equity.snapshot',
+        }),
+      );
+
+      await service.handleDomainEvent('bot.execution', {
+        event: 'bot.execution',
+        botId: 10,
+        userId: 55,
+        action: 'REBALANCE',
+        summary: 'Rebalance done',
+        timestamp: now,
+      });
+
+      expect(mockRealtimeService.publish).toHaveBeenCalledWith(
+        'personal:55',
+        expect.objectContaining({
+          type: 'BOT_EXECUTION',
+          event: 'bot.execution',
+        }),
+      );
+    });
+  });
+
   describe('broadcastOrderbookDepth', () => {
     it('should query depth from matching service and publish to public:orderbook:<symbol>', async () => {
       await service.broadcastOrderbookDepth('BTCUSDT');

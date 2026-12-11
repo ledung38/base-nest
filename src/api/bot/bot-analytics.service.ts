@@ -5,6 +5,7 @@ import BigNumber from 'bignumber.js';
 import { CandleAggregatorService } from 'src/api/market/candle-aggregator.service';
 import { KlineBackfillService } from 'src/api/market/kline-backfill.service';
 import { Candlestick, KlineInterval } from 'src/api/market/market.interface';
+import { OrderRabbitmqService } from 'src/api/order/order-rabbitmq.service';
 import {
   ExecutionModeEnum,
   LedgerReferenceTypeEnum,
@@ -319,6 +320,7 @@ export class BotAnalyticsService {
     private readonly ledgerRepo: Repository<LedgerEntry>,
     private readonly candleAggregator: CandleAggregatorService,
     @Optional() private readonly klineBackfill?: KlineBackfillService,
+    @Optional() private readonly rabbitmqService?: OrderRabbitmqService,
   ) {}
 
   resolveInitialCapitalUsdt(bot: BotConfig): string {
@@ -404,7 +406,24 @@ export class BotAnalyticsService {
       roiPct: live.roiPct,
       triggerSource,
     });
-    return await this.botSnapshotRepo.save(entity);
+    const saved = await this.botSnapshotRepo.save(entity);
+    if (this.rabbitmqService?.publishEvent) {
+      void this.rabbitmqService.publishEvent({
+        event: 'bot.equity.snapshot',
+        botId: bot.id,
+        userId: bot.userId,
+        executionMode: bot.executionMode || ExecutionModeEnum.PAPER,
+        initialCapitalUsdt: live.initialCapitalUsdt,
+        equityUsdt: live.equityUsdt,
+        realizedPnl: live.realizedPnl,
+        unrealizedPnl: live.unrealizedPnl,
+        totalPnl: live.totalPnl,
+        roiPct: live.roiPct,
+        triggerSource,
+        timestamp: live.timestamp,
+      });
+    }
+    return saved;
   }
 
   async captureBotSnapshotById(

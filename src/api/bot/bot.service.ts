@@ -213,6 +213,7 @@ export class BotService implements OnModuleInit {
         );
       });
     }
+    this.emitBotLifecycleEvents(saved, 'START');
     return saved;
   }
 
@@ -243,7 +244,44 @@ export class BotService implements OnModuleInit {
         );
       });
     }
+    this.emitBotLifecycleEvents(saved, 'STOP');
     return saved;
+  }
+
+  private emitBotLifecycleEvents(
+    bot: BotConfig,
+    action: 'START' | 'STOP',
+  ): void {
+    if (!this.rabbitmqService?.publishEvent) return;
+    const now = Date.now();
+    void this.rabbitmqService.publishEvent({
+      event: 'bot.status',
+      botId: bot.id,
+      userId: bot.userId,
+      name: bot.name,
+      botType: bot.botType,
+      executionMode: bot.executionMode || ExecutionModeEnum.PAPER,
+      isActive: bot.isActive,
+      lastSignal: bot.lastSignal,
+      lastRunAt: bot.lastRunAt ? bot.lastRunAt.toISOString() : null,
+      totalTradesCount: bot.totalTradesCount,
+      realizedPnl: bot.realizedPnl,
+      timestamp: now,
+    });
+    void this.rabbitmqService.publishEvent({
+      event: 'bot.execution',
+      botId: bot.id,
+      userId: bot.userId,
+      botName: bot.name,
+      action,
+      symbol: bot.symbol,
+      executionMode: bot.executionMode || ExecutionModeEnum.PAPER,
+      summary:
+        action === 'START'
+          ? `Bot "${bot.name}" started (${bot.botType} • ${bot.symbol})`
+          : `Bot "${bot.name}" stopped`,
+      timestamp: now,
+    });
   }
 
   /**

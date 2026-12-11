@@ -13,7 +13,11 @@ export type RealtimeEventType =
   | 'TRADE_EXECUTED'
   | 'CANDLE'
   | 'ORDER_UPDATE'
-  | 'BALANCE_UPDATE';
+  | 'BALANCE_UPDATE'
+  | 'BOT_STATUS'
+  | 'BOT_POSITION_UPDATE'
+  | 'BOT_EQUITY_POINT'
+  | 'BOT_EXECUTION';
 
 export interface CentrifugoPublishRequest {
   channel: string;

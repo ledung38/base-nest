@@ -6,6 +6,7 @@ import { BinanceIngestionService } from 'src/api/market/binance-ingestion.servic
 import { CandleAggregatorService } from 'src/api/market/candle-aggregator.service';
 import { KLINE_INTERVALS, KlineInterval } from 'src/api/market/market.interface';
 import { UniverseService } from 'src/api/market/universe.service';
+import { OrderRabbitmqService } from 'src/api/order/order-rabbitmq.service';
 import { OrderService } from 'src/api/order/order.service';
 import {
   BotTypeEnum,
@@ -118,6 +119,7 @@ export class PortfolioRebalancerService {
     private readonly universeService: UniverseService,
     private readonly binanceIngestion: BinanceIngestionService,
     @Optional() private readonly botAnalytics?: BotAnalyticsService,
+    @Optional() private readonly rabbitmqService?: OrderRabbitmqService,
   ) {}
 
   async startBot(bot: BotConfig): Promise<void> {
@@ -470,6 +472,32 @@ export class PortfolioRebalancerService {
       `[RebalanceDone] Bot #${bot.botId} [${payload.rebalanceId}] executed ${plan.sellOrders.length} SELL -> ${plan.buyOrders.length} BUY (skippedDeadband=${plan.skippedDeadband}, skippedMinNotional=${plan.skippedMinNotional}, latency=${this.lastRebalanceLatencyMs}ms)`,
     );
 
+    if (this.rabbitmqService?.publishEvent) {
+      const ts = Date.now();
+      const lastSignal = `REB:${plan.sellOrders.length}S/${plan.buyOrders.length}B`;
+      void this.rabbitmqService.publishEvent({
+        event: 'bot.status',
+        botId: bot.botId,
+        userId: bot.userId,
+        botType: BotTypeEnum.PORTFOLIO_REBALANCE,
+        executionMode: bot.executionMode || ExecutionModeEnum.PAPER,
+        isActive: true,
+        lastSignal,
+        lastRunAt: new Date(ts).toISOString(),
+        timestamp: ts,
+      });
+      void this.rabbitmqService.publishEvent({
+        event: 'bot.execution',
+        botId: bot.botId,
+        userId: bot.userId,
+        action: 'REBALANCE',
+        symbol: bot.universe || bot.symbol,
+        executionMode: bot.executionMode || ExecutionModeEnum.PAPER,
+        summary: `Rebalance ${payload.strategyCode} (${payload.interval}): ${plan.sellOrders.length} SELL -> ${plan.buyOrders.length} BUY (${executedCount} filled)`,
+        timestamp: ts,
+      });
+    }
+
     if (this.botAnalytics) {
       void this.botAnalytics.captureBotSnapshotById(bot.botId, 'REBALANCE');
     }
@@ -542,7 +570,7 @@ export class PortfolioRebalancerService {
         execPrice = finalOrder.averageFillPrice || finalOrder.price || leg.estPrice;
       }
 
-      await this.applyPositionDelta(
+      const updatedPos = await this.applyPositionDelta(
         bot.botId,
         leg.symbol,
         marketMode,
@@ -553,12 +581,58 @@ export class PortfolioRebalancerService {
         bot.executionMode || ExecutionModeEnum.PAPER,
       );
 
+      if (this.rabbitmqService?.publishEvent) {
+        const ts = Date.now();
+        void this.rabbitmqService.publishEvent({
+          event: 'bot.position.updated',
+          botId: bot.botId,
+          userId: bot.userId,
+          symbol: updatedPos.symbol,
+          marketMode: updatedPos.marketMode,
+          positionSide: updatedPos.positionSide,
+          quantity: updatedPos.quantity,
+          avgEntryPrice: updatedPos.avgEntryPrice,
+          executionMode:
+            updatedPos.executionMode ||
+            bot.executionMode ||
+            ExecutionModeEnum.PAPER,
+          timestamp: ts,
+        });
+        void this.rabbitmqService.publishEvent({
+          event: 'bot.execution',
+          botId: bot.botId,
+          userId: bot.userId,
+          action: 'ORDER',
+          symbol: leg.symbol,
+          side: leg.side,
+          quantity: filledQty,
+          price: execPrice,
+          executionMode: bot.executionMode || ExecutionModeEnum.PAPER,
+          summary: `${leg.side} ${filledQty} ${leg.symbol} @ ${execPrice}${leg.isFullExit ? ' (FULL EXIT)' : ''}`,
+          timestamp: ts,
+        });
+      }
+
       return true;
     } catch (err) {
       this.totalOrderErrors += 1;
       this.logger.error(
         `[RebalanceOrderError] Bot #${bot.botId} failed ${leg.side} ${leg.quantity} ${leg.symbol} for [${payload.rebalanceId}]: ${(err as Error).message}`,
       );
+      if (this.rabbitmqService?.publishEvent) {
+        void this.rabbitmqService.publishEvent({
+          event: 'bot.execution',
+          botId: bot.botId,
+          userId: bot.userId,
+          action: 'ERROR',
+          symbol: leg.symbol,
+          side: leg.side,
+          quantity: leg.quantity,
+          executionMode: bot.executionMode || ExecutionModeEnum.PAPER,
+          summary: `Order failed (${leg.side} ${leg.symbol}): ${(err as Error).message}`,
+          timestamp: Date.now(),
+        });
+      }
       return false;
     }
   }

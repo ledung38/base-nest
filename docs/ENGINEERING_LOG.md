@@ -698,6 +698,11 @@ Viết lại các tổ hợp chỉ báo (`TA-Lib`: `EMA`, `WMA/HMA`, `MACD`, `RS
      - Bảng `portfolio_equity_snapshot` chụp Equity cá nhân (tách riêng `PAPER` vs `LIVE/TESTNET`) mỗi 5 phút, tính bằng `BigNumber.js`.
    - **Deterministic Bot Self-Audit (`GET /api/bots/:id/audit`)**: Replay tuần tự toàn bộ dòng `trade` theo `bot_id` bằng `BigNumber.js` để đối soát Realized PnL, tổng phí và vị thế `bot_position`, báo cáo `CONSISTENT` hoặc chỉ rõ sai lệch (`DRIFT`).
    - **Multi-Bot Comparison & Benchmark**: Mở các endpoint `GET /api/bots/:id/equity-history`, `GET /api/bots/analytics/compare`, `GET /api/bots/analytics/personal-equity` (chuẩn hóa `BTCUSDT` về 0% ROI) hiển thị bằng TradingView `lightweight-charts` v5 (`BaselineSeries` xanh/đỏ quanh mốc `0` + đa đường `LineSeries`).
+3. **Bot Realtime WebSocket qua Centrifugo (Bước 3 — Event-Driven Zero-Polling)**:
+   - Không tạo circular dependency giữa `BotModule` và `RealtimeModule`: các service trong `BotModule` (`BotService`, `PortfolioRebalancerService`, `SignalConsumerService`, `BotAnalyticsService`) chỉ bắn 4 Domain Event (`bot.status`, `bot.position.updated`, `bot.equity.snapshot`, `bot.execution`) lên RabbitMQ Topic Exchange `fintrade.events`.
+   - `RealtimeConsumerService` (đang subscribe `#`) tự động chuyển tiếp các sự kiện `bot.*` vào kênh riêng tư `personal:<userId>` trên Centrifugo (`BOT_STATUS`, `BOT_POSITION_UPDATE`, `BOT_EQUITY_POINT`, `BOT_EXECUTION`).
+   - **Client-Side Mark-to-Market (0 tải DB)**: Trình duyệt ghép `bot_position` với luồng giá live (`public:ticks:<symbol>`) bằng `BigNumber.js` và cập nhật $O(1)$ điểm cuối trên `BaselineSeries` (`series.update(...)`) mà không cần re-mount biểu đồ hay gọi API lặp lại.
+
 
 
 

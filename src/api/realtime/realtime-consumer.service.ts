@@ -7,6 +7,10 @@ import { CandleAggregatorService } from 'src/api/market/candle-aggregator.servic
 import { MatchingService } from 'src/api/matching/matching.service';
 import { OrderRabbitmqService } from 'src/api/order/order-rabbitmq.service';
 import {
+  BotEquitySnapshotDomainEvent,
+  BotExecutionDomainEvent,
+  BotPositionUpdatedDomainEvent,
+  BotStatusDomainEvent,
   OrderDomainEvent,
   TradeDomainEvent,
 } from 'src/api/order/order.interface';
@@ -148,6 +152,45 @@ export class RealtimeConsumerService implements OnModuleInit {
       this.orderbookThrottler.trigger(tradeEvent.symbol, (symbol) =>
         this.broadcastOrderbookDepth(symbol),
       );
+      return;
+    }
+
+    // 3. Xử lý các sự kiện Bot Realtime (bot.status, bot.position.updated, bot.equity.snapshot, bot.execution)
+    if (routingKey.startsWith('bot.')) {
+      const botEvent = payload as
+        | BotStatusDomainEvent
+        | BotPositionUpdatedDomainEvent
+        | BotEquitySnapshotDomainEvent
+        | BotExecutionDomainEvent;
+
+      if (!botEvent?.userId) return;
+      const personalChannel = CENTRIFUGO_CHANNELS.personal(botEvent.userId);
+
+      if (routingKey === 'bot.status') {
+        await this.realtimeService.publish(personalChannel, {
+          type: 'BOT_STATUS',
+          event: routingKey,
+          data: botEvent,
+        });
+      } else if (routingKey === 'bot.position.updated') {
+        await this.realtimeService.publish(personalChannel, {
+          type: 'BOT_POSITION_UPDATE',
+          event: routingKey,
+          data: botEvent,
+        });
+      } else if (routingKey === 'bot.equity.snapshot') {
+        await this.realtimeService.publish(personalChannel, {
+          type: 'BOT_EQUITY_POINT',
+          event: routingKey,
+          data: botEvent,
+        });
+      } else if (routingKey === 'bot.execution') {
+        await this.realtimeService.publish(personalChannel, {
+          type: 'BOT_EXECUTION',
+          event: routingKey,
+          data: botEvent,
+        });
+      }
     }
   }
 

@@ -1,7 +1,8 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { createHash } from 'crypto';
 import { KLINE_INTERVALS, KlineInterval } from 'src/api/market/market.interface';
+import { OrderRabbitmqService } from 'src/api/order/order-rabbitmq.service';
 import { OrderService } from 'src/api/order/order.service';
 import {
   BotTypeEnum,
@@ -52,6 +53,7 @@ export class SignalConsumerService {
     @InjectRepository(BotConfig)
     private readonly botConfigRepo: Repository<BotConfig>,
     private readonly orderService: OrderService,
+    @Optional() private readonly rabbitmqService?: OrderRabbitmqService,
   ) {}
 
   /**
@@ -243,12 +245,54 @@ export class SignalConsumerService {
         );
 
         await this.updateBotStats(runtime.botId, side);
+
+        if (this.rabbitmqService?.publishEvent) {
+          const ts = Date.now();
+          void this.rabbitmqService.publishEvent({
+            event: 'bot.status',
+            botId: runtime.botId,
+            userId: runtime.userId,
+            botType: BotTypeEnum.ALPHA_SIGNAL,
+            executionMode: runtime.executionMode || ExecutionModeEnum.PAPER,
+            isActive: true,
+            lastSignal: side,
+            lastRunAt: new Date(ts).toISOString(),
+            timestamp: ts,
+          });
+          void this.rabbitmqService.publishEvent({
+            event: 'bot.execution',
+            botId: runtime.botId,
+            userId: runtime.userId,
+            action: 'SIGNAL',
+            symbol,
+            side,
+            quantity: runtime.orderQuantity,
+            price: result.order?.price,
+            executionMode: runtime.executionMode || ExecutionModeEnum.PAPER,
+            summary: `Alpha Signal [${signal.strategyCode}/${signal.interval}]: ${side} ${runtime.orderQuantity} ${symbol}`,
+            timestamp: ts,
+          });
+        }
       } catch (err) {
         // Lỗi nghiệp vụ của 1 user (vd thiếu số dư) chỉ bỏ qua bot đó, không đẩy cả message sang DLQ
         this.totalOrderErrors += 1;
         this.logger.error(
           `[SignalOrderError] Bot #${runtime.botId} failed to execute ${side} for [${signal.signalId}]: ${(err as Error).message}`,
         );
+        if (this.rabbitmqService?.publishEvent) {
+          void this.rabbitmqService.publishEvent({
+            event: 'bot.execution',
+            botId: runtime.botId,
+            userId: runtime.userId,
+            action: 'ERROR',
+            symbol,
+            side,
+            quantity: runtime.orderQuantity,
+            executionMode: runtime.executionMode || ExecutionModeEnum.PAPER,
+            summary: `Signal order error (${side} ${symbol}): ${(err as Error).message}`,
+            timestamp: Date.now(),
+          });
+        }
       }
     }
 
