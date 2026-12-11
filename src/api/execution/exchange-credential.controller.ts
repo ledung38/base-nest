@@ -7,6 +7,7 @@ import {
   ParseIntPipe,
   Patch,
   Post,
+  Query,
   Req,
 } from '@nestjs/common';
 import { ApiOperation } from '@nestjs/swagger';
@@ -76,7 +77,8 @@ export class ExchangeCredentialController {
 
   @Get('/:id/balances')
   @ApiOperation({
-    summary: 'Lấy số dư ví Spot thực tế trên Binance (Testnet hoặc Live)',
+    summary:
+      'Lấy số dư ví Spot thực tế trên Binance (Testnet hoặc Live, cache 10s bảo vệ weight)',
   })
   @ApiHandleResponse({
     summary: 'Get live Binance balances',
@@ -86,8 +88,13 @@ export class ExchangeCredentialController {
   async getBalances(
     @Req() req: RequestAuth,
     @Param('id', ParseIntPipe) id: number,
+    @Query('refresh') refresh?: string,
   ) {
-    return await this.credentialService.getLiveBalances(req.user.userId, id);
+    return await this.credentialService.getLiveBalances(
+      req.user.userId,
+      id,
+      refresh === 'true' || refresh === '1',
+    );
   }
 
   @Patch('/:id/risk')

@@ -26,6 +26,29 @@ import {
 
 @Injectable()
 export class ExchangeCredentialService {
+  private readonly LIVE_BALANCE_CACHE_TTL_MS = 10_000;
+  private readonly balanceCache = new Map<
+    number,
+    {
+      expiresAt: number;
+      data: {
+        credentialId: number;
+        environment: ExchangeEnvironmentEnum;
+        balances: BinanceLiveBalanceItem[];
+        fetchedAt: string;
+      };
+    }
+  >();
+  private readonly inFlightBalanceFetches = new Map<
+    number,
+    Promise<{
+      credentialId: number;
+      environment: ExchangeEnvironmentEnum;
+      balances: BinanceLiveBalanceItem[];
+      fetchedAt: string;
+    }>
+  >();
+
   constructor(
     @InjectRepository(ExchangeCredential)
     private readonly credentialRepo: Repository<ExchangeCredential>,
@@ -141,6 +164,7 @@ export class ExchangeCredentialService {
       throw new NotFoundException('Không tìm thấy Exchange API Key');
     }
     await this.credentialRepo.delete({ id: cred.id });
+    this.balanceCache.delete(cred.id);
   }
 
   /**
@@ -215,6 +239,17 @@ export class ExchangeCredentialService {
       { lastVerifiedAt: verifiedAt },
     );
 
+    // Cập nhật luôn RAM cache số dư cho Live Wallet View (tránh gọi trùng GET /api/v3/account)
+    this.balanceCache.set(credentialId, {
+      expiresAt: Date.now() + this.LIVE_BALANCE_CACHE_TTL_MS,
+      data: {
+        credentialId,
+        environment: decrypted.environment,
+        balances: accountInfo.balances,
+        fetchedAt: verifiedAt.toISOString(),
+      },
+    });
+
     return {
       credentialId,
       environment: decrypted.environment,
@@ -228,18 +263,52 @@ export class ExchangeCredentialService {
   async getLiveBalances(
     userId: number,
     credentialId: number,
+    forceRefresh = false,
   ): Promise<{
     credentialId: number;
     environment: ExchangeEnvironmentEnum;
     balances: BinanceLiveBalanceItem[];
+    fetchedAt: string;
+    cached: boolean;
   }> {
+    // Luôn xác thực quyền sở hữu credential trước khi trả cache
     const decrypted = await this.getDecryptedCredential(userId, credentialId);
-    const info =
-      await this.binanceLiveAdapter.verifyAccountAndBalances(decrypted);
-    return {
-      credentialId,
-      environment: decrypted.environment,
-      balances: info.balances,
-    };
+
+    if (!forceRefresh) {
+      const cached = this.balanceCache.get(credentialId);
+      if (cached && cached.expiresAt > Date.now()) {
+        return { ...cached.data, cached: true };
+      }
+    }
+
+    const pending = this.inFlightBalanceFetches.get(credentialId);
+    if (pending) {
+      const result = await pending;
+      return { ...result, cached: false };
+    }
+
+    const fetchPromise = (async () => {
+      try {
+        const info =
+          await this.binanceLiveAdapter.verifyAccountAndBalances(decrypted);
+        const payload = {
+          credentialId,
+          environment: decrypted.environment,
+          balances: info.balances,
+          fetchedAt: new Date().toISOString(),
+        };
+        this.balanceCache.set(credentialId, {
+          expiresAt: Date.now() + this.LIVE_BALANCE_CACHE_TTL_MS,
+          data: payload,
+        });
+        return payload;
+      } finally {
+        this.inFlightBalanceFetches.delete(credentialId);
+      }
+    })();
+
+    this.inFlightBalanceFetches.set(credentialId, fetchPromise);
+    const fresh = await fetchPromise;
+    return { ...fresh, cached: false };
   }
 }
