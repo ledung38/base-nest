@@ -71,4 +71,16 @@ export class CreateOrderDto {
   @IsInt()
   @Min(1)
   credentialId?: number;
+
+  @IsSwaggerNumber(
+    {
+      default: 1,
+      description: 'ID của Bot tạo lệnh (tự động gắn để truy vết & Self-Audit profit)',
+    },
+    false,
+  )
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  botId?: number;
 }

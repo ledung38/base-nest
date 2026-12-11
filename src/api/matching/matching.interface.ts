@@ -11,6 +11,7 @@ export interface OrderBookEntry {
   unfilledQuantity: string; // Khối lượng còn lại chưa khớp
   lockedCurrency: string;
   lockedAmount: string;
+  botId?: number | null;
   createdAt: number;        // Timestamp tạo lệnh (Epoch ms) để xếp hàng FIFO
 }
 
@@ -19,6 +20,7 @@ export interface MatchFill {
   makerUserId: number | null;
   takerOrderId: number;
   takerUserId: number;
+  botId?: number | null;
   symbol: string;
   price: string;
   quantity: string;

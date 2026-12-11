@@ -676,6 +676,30 @@ Viết lại các tổ hợp chỉ báo (`TA-Lib`: `EMA`, `WMA/HMA`, `MACD`, `RS
    - **Các lớp bảo vệ**: `Staleness Guard`, `Min Notional` (`>= 10 USDT`), `Turnover Deadband` (`2%`, có ngoại lệ cho `isFullExit` để không đọng coin bị loại), `Idempotency-Key` xác định trước $\le 64$ ký tự (`reb-<botId>-<sha256[:32]>`), và cô lập tuyệt đối vị thế trong `bot_position` (mở API `GET /api/bots/:id/positions` kèm mark-to-market Unrealized PnL).
    - **Demand-Driven Lifecycle**: `startBot` / `stopBot` tự động đồng bộ danh sách `(universe × interval)` sang `BinanceIngestionService.syncDemandKlineTargets()`.
 
+---
+
+### ADR 27: Live Execution Isolation (`PAPER` / `BINANCE_TESTNET` / `BINANCE_LIVE`) & Bot Profit Analytics + Self-Audit (CQRS Hybrid)
+
+#### Bối cảnh:
+1. Khi hỗ trợ người dùng gắn API Key Binance thật (Testnet hoặc Production) vào Bot/Manual Order, rủi ro lớn nhất là lệnh tiền thật vô tình khớp nhầm vào `OrderBook` nội bộ hoặc khóa/trừ nhầm số dư ảo `account` (Paper Sandbox).
+2. Khi hiển thị đường cong lợi nhuận (Equity / PnL / ROI% / Max Drawdown) cho từng Bot, so sánh nhiều Bot, và tổng tài sản cá nhân:
+   - Nếu chỉ dùng Snapshot định kỳ mà không gắn `bot_id` lên `order`/`trade`, sẽ **không thể truy vết hay kiểm chứng (audit)** khi có nghi ngờ sai lệch lợi nhuận.
+   - Ngược lại, nếu mỗi lần mở chart đều replay hàng chục nghìn dòng `trade` + tra giá lịch sử từng phút sẽ gây nghẽn Database và làm nặng Bot.
+
+#### Quyết định kiến trúc:
+1. **Cách ly tuyệt đối Luồng Tiền Thật (`ExecutionModule` + Migration `1770000000000`)**:
+   - Mã hóa API Secret bằng **AES-256-GCM** (`CredentialCryptoService`, khóa `CREDENTIAL_ENCRYPTION_KEY`), không bao giờ trả secret về client.
+   - 2 lớp chắn bảo vệ trong `OrderService` và `MatchingService`: lệnh có `executionMode !== PAPER` **tuyệt đối không khóa ví Paper** và **không bao giờ đi vào `OrderBook` nội bộ**, mà định tuyến thẳng qua `BinanceLiveExecutionAdapter` (ký HMAC-SHA256, truyền `newClientOrderId` chống đặt trùng, Pre-Trade Risk Guard: `maxOrderNotionalUsdt` + `killSwitchEnabled`, Timeout Recovery qua `origClientOrderId`).
+   - Xem số dư thật qua `GET /api/exchange/credentials/:id/balances` (RAM cache 10s + `?refresh=true`), tách hẳn 2 tab `Paper Wallet` và `Binance Wallet` trên `/wallet`.
+2. **Mô hình CQRS Hybrid cho Profit Chart & Auditability (`BotAnalyticsService` + Migration `1780000000000`)**:
+   - **Write Model (Source of Truth)**: Thêm cột `bot_id` (có index) vào bảng `order` và `trade`. Toàn bộ 3 loại Bot (`PortfolioRebalancerService`, `SignalConsumerService`, `GridTradingWorker`) đều gắn `botId` khi đặt lệnh, và `MatchingService` lan truyền `botId` thẳng qua `OrderBookEntry -> MatchFill -> Trade` ($0$ query bổ sung).
+   - **Read Model (Materialized Time-Series)**:
+     - Bảng `bot_equity_snapshot` chụp ở các mốc `START`, `REBALANCE`, `STOP` và Cron nhẹ mỗi 5 phút (`captureActiveBotsSnapshotsCron`), tách hoàn toàn khỏi hot-path đặt lệnh.
+     - Bảng `portfolio_equity_snapshot` chụp Equity cá nhân (tách riêng `PAPER` vs `LIVE/TESTNET`) mỗi 5 phút, tính bằng `BigNumber.js`.
+   - **Deterministic Bot Self-Audit (`GET /api/bots/:id/audit`)**: Replay tuần tự toàn bộ dòng `trade` theo `bot_id` bằng `BigNumber.js` để đối soát Realized PnL, tổng phí và vị thế `bot_position`, báo cáo `CONSISTENT` hoặc chỉ rõ sai lệch (`DRIFT`).
+   - **Multi-Bot Comparison & Benchmark**: Mở các endpoint `GET /api/bots/:id/equity-history`, `GET /api/bots/analytics/compare`, `GET /api/bots/analytics/personal-equity` (chuẩn hóa `BTCUSDT` về 0% ROI) hiển thị bằng TradingView `lightweight-charts` v5 (`BaselineSeries` xanh/đỏ quanh mốc `0` + đa đường `LineSeries`).
+
+
 
 
 

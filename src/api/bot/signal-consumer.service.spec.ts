@@ -93,6 +93,7 @@ describe('SignalConsumerService (Python Alpha Signal -> NestJS Execution)', () =
       side: OrderSideEnum.BUY,
       type: OrderTypeEnum.MARKET,
       quantity: '0.02000000',
+      botId: 7,
     });
 
     // Tín hiệu lặp cùng hướng BUY kế tiếp phải bị bỏ qua

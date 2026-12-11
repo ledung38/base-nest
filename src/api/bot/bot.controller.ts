@@ -7,14 +7,37 @@ import {
   ParseIntPipe,
   Patch,
   Post,
+  Query,
   Req,
 } from '@nestjs/common';
 import { ApiOperation } from '@nestjs/swagger';
+import { ExecutionModeEnum } from 'src/constant/trading.enum';
 import { ApiHandleResponse } from 'src/decorator/api.decorator';
 import { IsAuthController } from 'src/decorator/auth.decorator';
 import { CreateBotDto } from 'src/dto/bot-dto/create-bot.dto';
 import { RequestAuth } from 'src/dto/common-request.dto';
+import { BotAnalyticsService, EquityRange } from './bot-analytics.service';
 import { BotService } from './bot.service';
+
+const VALID_RANGES = new Set<EquityRange>(['24h', '7d', '30d', 'all']);
+
+function parseRange(raw?: string): EquityRange {
+  if (raw && VALID_RANGES.has(raw as EquityRange)) {
+    return raw as EquityRange;
+  }
+  return '7d';
+}
+
+function parseExecutionMode(raw?: string): ExecutionModeEnum {
+  if (
+    raw === ExecutionModeEnum.BINANCE_LIVE ||
+    raw === ExecutionModeEnum.BINANCE_TESTNET ||
+    raw === ExecutionModeEnum.PAPER
+  ) {
+    return raw;
+  }
+  return ExecutionModeEnum.PAPER;
+}
 
 @IsAuthController(
   'bots',
@@ -22,7 +45,10 @@ import { BotService } from './bot.service';
   false,
 )
 export class BotController {
-  constructor(private readonly botService: BotService) {}
+  constructor(
+    private readonly botService: BotService,
+    private readonly botAnalyticsService: BotAnalyticsService,
+  ) {}
 
   @Post('/')
   @ApiOperation({
@@ -56,7 +82,8 @@ export class BotController {
 
   @Get('/signals/status')
   @ApiOperation({
-    summary: 'Giám sát trạng thái & độ trễ pipeline nhận tín hiệu Alpha từ Python Quant Worker',
+    summary:
+      'Giám sát trạng thái & độ trễ pipeline nhận tín hiệu Alpha từ Python Quant Worker',
   })
   @ApiHandleResponse({
     summary: 'Get alpha signal consumer status',
@@ -65,6 +92,58 @@ export class BotController {
   })
   getSignalPipelineStatus() {
     return this.botService.getSignalPipelineStatus();
+  }
+
+  @Get('/analytics/compare')
+  @ApiOperation({
+    summary: 'So sánh đường cong ROI% của nhiều Bot trên cùng 1 khung thời gian',
+  })
+  @ApiHandleResponse({
+    summary: 'Compare multiple bots ROI% equity curves',
+    type: Object,
+    httpStatus: HttpStatus.OK,
+  })
+  async compareBotsEquity(
+    @Query('botIds') botIdsRaw: string | undefined,
+    @Query('range') rangeRaw: string | undefined,
+    @Req() req: RequestAuth,
+  ) {
+    const userId = req.user?.userId || 1;
+    const ids = (botIdsRaw || '')
+      .split(',')
+      .map((s) => Number(s.trim()))
+      .filter((n) => Number.isInteger(n) && n > 0);
+    return await this.botAnalyticsService.compareBotsEquity(
+      userId,
+      ids,
+      parseRange(rangeRaw),
+    );
+  }
+
+  @Get('/analytics/personal-equity')
+  @ApiOperation({
+    summary:
+      'Lấy đường cong Equity / PnL / ROI% cá nhân (tách riêng Paper vs Live/Testnet) kèm benchmark BTCUSDT',
+  })
+  @ApiHandleResponse({
+    summary: 'Get personal equity history curve',
+    type: Object,
+    httpStatus: HttpStatus.OK,
+  })
+  async getPersonalEquityHistory(
+    @Query('range') rangeRaw: string | undefined,
+    @Query('executionMode') executionModeRaw: string | undefined,
+    @Query('benchmark') benchmarkRaw: string | undefined,
+    @Req() req: RequestAuth,
+  ) {
+    const userId = req.user?.userId || 1;
+    const includeBenchmark = benchmarkRaw !== 'false';
+    return await this.botAnalyticsService.getPersonalEquityHistory(
+      userId,
+      parseRange(rangeRaw),
+      parseExecutionMode(executionModeRaw),
+      includeBenchmark,
+    );
   }
 
   @Get('/:id/positions')
@@ -84,6 +163,70 @@ export class BotController {
   ) {
     const userId = req.user?.userId || 1;
     return await this.botService.getBotPositions(userId, id);
+  }
+
+  @Get('/:id/trades')
+  @ApiOperation({
+    summary: 'Lấy lịch sử khớp lệnh (trade) truy vết theo bot_id',
+  })
+  @ApiHandleResponse({
+    summary: 'Get trades attributed to a bot',
+    type: Object,
+    httpStatus: HttpStatus.OK,
+  })
+  async getBotTrades(
+    @Param('id', ParseIntPipe) id: number,
+    @Query('limit') limitRaw: string | undefined,
+    @Req() req: RequestAuth,
+  ) {
+    const userId = req.user?.userId || 1;
+    const parsedLimit = limitRaw ? Number(limitRaw) : 100;
+    const limit = Number.isFinite(parsedLimit) ? parsedLimit : 100;
+    return await this.botAnalyticsService.getBotTrades(userId, id, limit);
+  }
+
+  @Get('/:id/audit')
+  @ApiOperation({
+    summary:
+      'Bot Self-Audit: Replay toàn bộ bảng trade gốc theo bot_id để kiểm chứng Realized PnL & vị thế bot_position',
+  })
+  @ApiHandleResponse({
+    summary: 'Run deterministic self-audit for bot profit and positions',
+    type: Object,
+    httpStatus: HttpStatus.OK,
+  })
+  async auditBotProfit(
+    @Param('id', ParseIntPipe) id: number,
+    @Req() req: RequestAuth,
+  ) {
+    const userId = req.user?.userId || 1;
+    return await this.botAnalyticsService.auditBotProfit(userId, id);
+  }
+
+  @Get('/:id/equity-history')
+  @ApiOperation({
+    summary:
+      'Lấy chuỗi thời gian Equity / PnL / ROI% + Metrics Quant (Max Drawdown, Peak) + Benchmark BTCUSDT cho 1 Bot',
+  })
+  @ApiHandleResponse({
+    summary: 'Get bot equity curve history',
+    type: Object,
+    httpStatus: HttpStatus.OK,
+  })
+  async getBotEquityHistory(
+    @Param('id', ParseIntPipe) id: number,
+    @Query('range') rangeRaw: string | undefined,
+    @Query('benchmark') benchmarkRaw: string | undefined,
+    @Req() req: RequestAuth,
+  ) {
+    const userId = req.user?.userId || 1;
+    const includeBenchmark = benchmarkRaw === 'true';
+    return await this.botAnalyticsService.getBotEquityHistory(
+      userId,
+      id,
+      parseRange(rangeRaw),
+      includeBenchmark,
+    );
   }
 
   @Get('/:id')
@@ -125,7 +268,8 @@ export class BotController {
   @Patch('/:id/stop')
   @ApiOperation({
     summary: 'Tạm dừng bot (Stop)',
-    description: 'Hủy toàn bộ lệnh đang treo (Grid) hoặc ngưng nhận tín hiệu (Alpha Signal)',
+    description:
+      'Hủy toàn bộ lệnh đang treo (Grid) hoặc ngưng nhận tín hiệu (Alpha Signal)',
   })
   @ApiHandleResponse({
     summary: 'Stop bot',

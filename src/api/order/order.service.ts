@@ -250,6 +250,7 @@ export class OrderService implements OnModuleInit {
         lockedAmount: '0.00000000',
         executionMode,
         credentialId,
+        botId: dto.botId ?? null,
         status: OrderStatusEnum.QUEUED,
         rejectReason: null,
       });
@@ -520,6 +521,7 @@ export class OrderService implements OnModuleInit {
           isSimulatedLiquidity: false,
           executionMode: savedOrder.executionMode,
           exchangeTradeId: fill.exchangeTradeId,
+          botId: savedOrder.botId ?? null,
         });
         await manager.save(Trade, trade);
       }

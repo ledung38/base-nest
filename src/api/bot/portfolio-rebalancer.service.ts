@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import BigNumber from 'bignumber.js';
 import { createHash } from 'crypto';
@@ -26,6 +26,7 @@ import {
   RebalancePipelineStatus,
   TargetPortfolioPayload,
 } from './bot.interface';
+import { BotAnalyticsService } from './bot-analytics.service';
 
 const DEFAULT_REBALANCE_STALENESS_MS: Record<KlineInterval, number> = {
   '1m': 20_000,
@@ -116,6 +117,7 @@ export class PortfolioRebalancerService {
     private readonly candleAggregator: CandleAggregatorService,
     private readonly universeService: UniverseService,
     private readonly binanceIngestion: BinanceIngestionService,
+    @Optional() private readonly botAnalytics?: BotAnalyticsService,
   ) {}
 
   async startBot(bot: BotConfig): Promise<void> {
@@ -467,6 +469,10 @@ export class PortfolioRebalancerService {
     this.logger.log(
       `[RebalanceDone] Bot #${bot.botId} [${payload.rebalanceId}] executed ${plan.sellOrders.length} SELL -> ${plan.buyOrders.length} BUY (skippedDeadband=${plan.skippedDeadband}, skippedMinNotional=${plan.skippedMinNotional}, latency=${this.lastRebalanceLatencyMs}ms)`,
     );
+
+    if (this.botAnalytics) {
+      void this.botAnalytics.captureBotSnapshotById(bot.botId, 'REBALANCE');
+    }
   }
 
   private async executeLegOrder(
@@ -494,6 +500,7 @@ export class PortfolioRebalancerService {
           side: leg.side,
           type: OrderTypeEnum.MARKET,
           quantity: leg.quantity,
+          botId: bot.botId,
           ...(isLiveMode
             ? {
                 executionMode: bot.executionMode,

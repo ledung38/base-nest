@@ -79,6 +79,7 @@ export class GridTradingWorker {
               type: OrderTypeEnum.LIMIT,
               price,
               quantity: params.quantityPerGrid,
+              botId: bot.id,
               ...(isLiveMode
                 ? {
                     executionMode: bot.executionMode,
@@ -174,6 +175,7 @@ export class GridTradingWorker {
                 type: OrderTypeEnum.LIMIT,
                 price: targetLevel.price,
                 quantity: trade.quantity,
+                botId,
                 ...(isLiveMode
                   ? {
                       executionMode: runtime.executionMode,
@@ -221,6 +223,7 @@ export class GridTradingWorker {
                 type: OrderTypeEnum.LIMIT,
                 price: targetLevel.price,
                 quantity: trade.quantity,
+                botId,
                 ...(isLiveMode
                   ? {
                       executionMode: runtime.executionMode,

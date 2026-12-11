@@ -11,6 +11,7 @@ import { Order } from './order.entity';
 @Index(['sellOrderId'])
 @Index(['buyerId', 'createdAt'])
 @Index(['sellerId', 'createdAt'])
+@Index(['botId', 'createdAt'])
 export class Trade extends AbstractTimeEntity {
   @Column({ name: 'symbol', type: 'varchar', length: 20 })
   symbol: string;
@@ -106,6 +107,9 @@ export class Trade extends AbstractTimeEntity {
     nullable: true,
   })
   feeAsset: string | null;
+
+  @Column({ name: 'bot_id', type: 'int', nullable: true })
+  botId: number | null;
 
   // Relations
   @ManyToOne(() => Order, { onDelete: 'SET NULL', nullable: true })

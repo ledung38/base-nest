@@ -281,6 +281,7 @@ describe('PortfolioRebalancerService (Multi-Asset Portfolio Engine)', () => {
         side: OrderSideEnum.SELL,
         type: OrderTypeEnum.MARKET,
         quantity: '2.00000000',
+        botId: 11,
       });
 
       // Lệnh #2 và #3 là BUY BTCUSDT (+0.03) và BUY ZECUSDT (+100)
@@ -294,12 +295,14 @@ describe('PortfolioRebalancerService (Multi-Asset Portfolio Engine)', () => {
             side: OrderSideEnum.BUY,
             type: OrderTypeEnum.MARKET,
             quantity: '0.03000000',
+            botId: 11,
           },
           {
             symbol: 'ZECUSDT',
             side: OrderSideEnum.BUY,
             type: OrderTypeEnum.MARKET,
             quantity: '100.00000000',
+            botId: 11,
           },
         ]),
       );
@@ -341,6 +344,7 @@ describe('PortfolioRebalancerService (Multi-Asset Portfolio Engine)', () => {
         side: OrderSideEnum.SELL,
         type: OrderTypeEnum.MARKET,
         quantity: '5.00000000',
+        botId: 11,
       });
       expect(positionsDb[0].quantity).toBe('0.00000000');
     });

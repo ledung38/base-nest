@@ -106,6 +106,7 @@ describe('OrderBook (In-Memory Limit Order Book)', () => {
         quoteAmount: '65000.00000000',
         takerSide: OrderSideEnum.BUY,
         isSimulatedLiquidity: false,
+        botId: null,
       });
 
       // Sổ lệnh trống vì cả 2 lệnh đã khớp hết

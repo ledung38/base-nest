@@ -156,6 +156,7 @@ export class MatchingService implements OnModuleInit {
             unfilledQuantity: unfilled,
             lockedCurrency: ord.lockedCurrency,
             lockedAmount: ord.lockedAmount,
+            botId: ord.botId ?? null,
             createdAt: ord.createdAt.getTime(),
           });
           restoredCount += 1;
@@ -250,6 +251,7 @@ export class MatchingService implements OnModuleInit {
       unfilledQuantity: unfilledQty,
       lockedCurrency: order.lockedCurrency,
       lockedAmount: order.lockedAmount,
+      botId: order.botId ?? null,
       createdAt: order.createdAt.getTime(),
     };
 
@@ -347,6 +349,7 @@ export class MatchingService implements OnModuleInit {
         quoteAmount: fill.quoteAmount,
         takerSide: fill.takerSide,
         isSimulatedLiquidity: fill.isSimulatedLiquidity,
+        botId: fill.botId ?? null,
         buyerFee: '0.00000000',
         sellerFee: '0.00000000',
       });

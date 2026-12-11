@@ -15,4 +15,6 @@ export const EntityNameConst = Object.freeze({
   MARKET_CANDLE: 'market_candle',
   UNIVERSE_SNAPSHOT: 'universe_snapshot',
   EXCHANGE_CREDENTIAL: 'exchange_credential',
+  BOT_EQUITY_SNAPSHOT: 'bot_equity_snapshot',
+  PORTFOLIO_EQUITY_SNAPSHOT: 'portfolio_equity_snapshot',
 });

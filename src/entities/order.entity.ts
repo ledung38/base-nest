@@ -15,6 +15,7 @@ import { AbstractTimeEntity } from './entity.interface';
 @Index(['idempotencyKey'], { unique: true })
 @Index(['userId', 'status', 'createdAt'])
 @Index(['symbol', 'status'])
+@Index(['botId', 'createdAt'])
 export class Order extends AbstractTimeEntity {
   @Column({ name: 'user_id', type: 'int' })
   userId: number;
@@ -120,6 +121,9 @@ export class Order extends AbstractTimeEntity {
 
   @Column({ name: 'credential_id', type: 'int', nullable: true })
   credentialId: number | null;
+
+  @Column({ name: 'bot_id', type: 'int', nullable: true })
+  botId: number | null;
 
   @Column({
     name: 'exchange_order_id',

@@ -217,6 +217,7 @@ export class SignalConsumerService {
             side,
             type: OrderTypeEnum.MARKET,
             quantity: runtime.orderQuantity!,
+            botId: runtime.botId,
             ...(isLiveMode
               ? {
                   executionMode: runtime.executionMode,

@@ -19,6 +19,7 @@ import { CreateBotDto } from 'src/dto/bot-dto/create-bot.dto';
 import { BotConfig } from 'src/entities/bot-config.entity';
 import { Repository } from 'typeorm';
 import { SignalPipelineStatus } from './bot.interface';
+import { BotAnalyticsService } from './bot-analytics.service';
 import {
   EnrichedBotPosition,
   PortfolioRebalancerService,
@@ -39,6 +40,7 @@ export class BotService implements OnModuleInit {
     private readonly rabbitmqService: OrderRabbitmqService,
     @Optional() private readonly portfolioRebalancer?: PortfolioRebalancerService,
     @Optional() private readonly credentialService?: ExchangeCredentialService,
+    @Optional() private readonly botAnalytics?: BotAnalyticsService,
   ) {}
 
   async onModuleInit() {
@@ -203,7 +205,15 @@ export class BotService implements OnModuleInit {
 
     bot.isActive = true;
     bot.lastRunAt = new Date();
-    return await this.botConfigRepo.save(bot);
+    const saved = await this.botConfigRepo.save(bot);
+    if (this.botAnalytics) {
+      void this.botAnalytics.captureBotSnapshot(saved, 'START').catch((err) => {
+        this.logger.warn(
+          `Failed to capture START snapshot for bot #${saved.id}: ${(err as Error).message}`,
+        );
+      });
+    }
+    return saved;
   }
 
   /**
@@ -225,7 +235,15 @@ export class BotService implements OnModuleInit {
     }
 
     bot.isActive = false;
-    return await this.botConfigRepo.save(bot);
+    const saved = await this.botConfigRepo.save(bot);
+    if (this.botAnalytics) {
+      void this.botAnalytics.captureBotSnapshot(saved, 'STOP').catch((err) => {
+        this.logger.warn(
+          `Failed to capture STOP snapshot for bot #${saved.id}: ${(err as Error).message}`,
+        );
+      });
+    }
+    return saved;
   }
 
   /**
