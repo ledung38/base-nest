@@ -1,7 +1,7 @@
 {
-  "name": "base-nestjs",
-  "version": "0.0.1",
-  "description": "Enterprise NestJS Boilerplate",
+  "name": "fintrade-be",
+  "version": "1.0.0",
+  "description": "FinTrade High-Throughput Algorithmic Trading, Double-Entry Ledger & Paper/Live Execution Engine",
   "author": "",
   "private": true,
   "license": "UNLICENSED",

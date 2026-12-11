@@ -1,42 +1,41 @@
 # 🧪 Hướng Dẫn Chạy & Kiểm Thử Hệ Thống (Run & Test Guide)
-## FinTrade Backend (Pha 1, Pha 2 & Pha 3)
+## FinTrade Full-Stack (Backend NestJS + Python Quant Worker + Frontend Next.js)
 
-> **Mục tiêu tài liệu**: Hướng dẫn chi tiết từng bước để khởi chạy cụm hạ tầng Docker, chạy ứng dụng NestJS, kiểm thử tự động (Unit Test), kiểm thử trực tiếp luồng dữ liệu thật từ Binance WebSocket + Kafka (Pha 3) và hệ thống Sổ Cái Kép (Pha 2).
+> **Mục tiêu tài liệu**: Hướng dẫn từng bước khởi chạy cụm hạ tầng Docker, chạy Backend NestJS, Python Quant Worker, Frontend Terminal và kiểm thử toàn bộ phân hệ (Market Data, Double-Entry Ledger, Orders/Matching, Live Binance Execution, Multi-Alpha Bots, Profit Analytics & Self-Audit, Centrifugo Realtime).
 
 ---
 
-## 1. Thống Kê Hiện Trạng Kiểm Thử (Test Matrix)
+## 1. Thống Kê Hiện Trạng Kiểm Thử Tự Động (Verified Test Matrix)
 
-| Hạng mục | Loại Test | Trạng thái | Ghi chú |
+| Thành phần | Lệnh chạy | Kết quả | Phạm vi kiểm thử |
 | :--- | :--- | :--- | :--- |
-| **Biên dịch TypeScript (`nest build`)** | Build Check | ✅ Đã test & PASS | Không có lỗi biên dịch |
-| **`AccountService` (Pha 2)** | Unit Test (Jest, Mock DB) | ✅ Đã test & PASS (8/8) | Test `faucet`, `lockBalance`, `unlockBalance`, `auditAccount` (khớp & lệch sổ cái) |
-| **`CandleAggregatorService` (Pha 3)** | Unit Test (Jest) | ✅ Đã test & PASS (4/4) | Test khởi tạo symbols, tạo nến đầu tiên, cập nhật OHLCV, đóng nến khi sang khung mới |
-| **`BinanceIngestionService` (Pha 3)** | Live Smoke Test (4 giây) | ✅ Đã test & PASS | Kết nối thật tới Binance WSS, nhận >200 ticks/3s cho BTC/ETH/SOL, gom nến 1m thực tế |
-| **Docker Stack (5 containers)** | Integration / Runtime | ⏳ Chạy trực tiếp theo hướng dẫn bên dưới | Cần bật Docker Desktop trên máy bạn |
-| **PostgreSQL Migration & Seeding** | Integration / Runtime | ⏳ Chạy trực tiếp theo hướng dẫn bên dưới | Tạo bảng `admin`, `role`, `account`, `ledger_entry` |
-| **REST APIs qua Swagger UI** | Manual / E2E Test | ⏳ Chạy trực tiếp theo hướng dẫn bên dưới | Test `/api/market/*`, `/api/accounts/*`, `/api/admin/login` |
-| **Kafka Producer -> Broker (`market.ticks`)** | Integration / Runtime | ⏳ Chạy trực tiếp theo hướng dẫn bên dưới | Xác minh message thật chảy vào Kafka bằng `kafka-console-consumer` |
-| **`test/app.e2e-spec.ts` (`/health`)** | E2E Test | ⏳ Chưa chạy | Yêu cầu PostgreSQL & Redis đang bật |
+| **NestJS Backend Unit Tests** | `npm.cmd run test -- --runInBand` | ✅ **22/22 suites (140/140 tests PASS)** | Account Ledger & Audit, Market/Klines/Universe, Orders & Idempotency, Matching & Dual-Mode OrderBook, Bots (Grid/Alpha/Portfolio), Binance Live Adapter & Credentials, Bot Analytics & Self-Audit, Centrifugo Realtime Bridge |
+| **NestJS Production Build** | `npm.cmd run build` | ✅ **PASS** | TypeScript strict compile |
+| **Python Quant Worker Tests** | `cd quant-worker && python -m unittest discover -s tests -v` | ✅ **12/12 tests PASS** | AlphaConfluenceStrategy, CandleBuffer, BarCloseBarrier, PortfolioComboEngine (Internal Netting, SPOT/FUTURES, BQSim Adapter) |
+| **Next.js Frontend Unit & UI Tests** | `yarn.cmd test` (`fintrade-fe`) | ✅ **11/11 suites (47/47 tests PASS)** | Core financial/datetime helpers, Trade Terminal & Hybrid Candle Sync, Paper & Binance Live Wallet, Bots Dashboard, Profit Chart, Multi-Bot Compare, Self-Audit & Live WebSocket MTM |
+| **Next.js Typecheck & Production Build** | `yarn.cmd typecheck && yarn.cmd build` | ✅ **PASS (12/12 routes)** | App Router + Turbopack + ESLint 0 errors |
 
-> 💡 **Lưu ý trên Windows PowerShell**: Nếu gặp lỗi `npm.ps1 cannot be loaded because running scripts is disabled`, hãy thay lệnh `npm` bằng `npm.cmd` (ví dụ: `npm.cmd run test`, `npm.cmd run start:dev`).
+> 💡 **Lưu ý trên Windows PowerShell**: Luôn dùng `npm.cmd` (trong `fintrade-be`) và `yarn.cmd` (trong `fintrade-fe`).
 
 ---
 
 ## 2. Chạy Kiểm Thử Tự Động (Không Cần Docker / Database)
 
-Bạn có thể chạy ngay lập tức để kiểm tra logic cốt lõi của Pha 2 và Pha 3:
-
 ```bash
-# Chạy toàn bộ Unit Tests (12/12 tests)
-npm.cmd run test
-
-# Chạy riêng từng module
-npm.cmd run test -- account.service.spec.ts
-npm.cmd run test -- candle-aggregator.service.spec.ts
-
-# Kiểm tra build TypeScript
+# 1. Backend NestJS (140 tests + build)
+cd d:\WORKSPACE\dsc\fintech\fintrade-be
+npm.cmd run test -- --runInBand
 npm.cmd run build
+
+# 2. Python Quant Worker (12 tests)
+cd d:\WORKSPACE\dsc\fintech\fintrade-be\quant-worker
+python -m unittest discover -s tests -v
+
+# 3. Frontend Next.js (47 tests + typecheck + build)
+cd d:\WORKSPACE\dsc\fintech\fintrade-fe
+yarn.cmd typecheck
+yarn.cmd test
+yarn.cmd build
 ```
 
 ---
@@ -73,9 +72,7 @@ Cần thấy đủ 5 container đang ở trạng thái `Up`:
 ```bash
 npm.cmd run migration
 ```
-Lệnh này sẽ chạy:
-- `1700000000000-init-base-tables.ts` (tạo bảng `admin`, `role`, `permission`, `upload`, ...)
-- `1710000000000-create-ledger-tables.ts` (tạo bảng `account` và `ledger_entry` chuẩn `numeric(28, 8)`)
+Lệnh này sẽ chạy toàn bộ **9 migrations** từ `1700000000000` đến `1780000000000` (tạo đầy đủ bảng `admin`, `role`, `account`, `ledger_entry`, `order`, `trade`, `bot_config`, `market_candle`, `bot_position`, `universe_snapshot`, `exchange_credential`, `bot_equity_snapshot`, `portfolio_equity_snapshot`).
 
 ### Bước 2: Seed dữ liệu ban đầu (Super Admin)
 ```bash
@@ -259,7 +256,31 @@ Mở Swagger UI tại `http://localhost:8000/api-docs` và thực hiện theo đ
 
 ---
 
-## 8. Xử Lý Sự Cố Thường Gặp (Troubleshooting)
+## 8. Hướng Dẫn Test Live Execution (Binance Testnet / Live Wallet & Kill Switch)
+
+1. Vào màn `/wallet` trên `fintrade-fe` $\rightarrow$ chọn tab **Binance Wallet (Testnet / Live)**.
+2. Thêm API Key (khuyên dùng **Binance Spot Testnet** tại `testnet.binance.vision` trước khi test Live):
+   - Secret được mã hóa **AES-256-GCM** bằng `CREDENTIAL_ENCRYPTION_KEY`, không bao giờ trả ngược về trình duyệt.
+   - Bấm **Verify & Balances** để kiểm tra kết nối & số dư thật (backend cache RAM 10s, hỗ trợ `?refresh=true`).
+3. Test **Kill Switch**: Bật Kill Switch trên credential $\rightarrow$ mọi lệnh đặt với `credentialId` đó lập tức bị chặn ở Pre-Trade Risk Guard trước khi gọi sang Binance.
+4. Test **Cách ly hoàn toàn Paper vs Live**: Khi đặt lệnh ở chế độ `BINANCE_TESTNET` hoặc `BINANCE_LIVE`, số dư ví Paper Sandbox (`account`) và sổ lệnh nội bộ (`OrderBook`) hoàn toàn không bị thay đổi.
+
+---
+
+## 9. Hướng Dẫn Test Bot Profit Chart, Self-Audit & Centrifugo Bot Realtime
+
+1. Vào màn `/bots` trên `fintrade-fe` (sau khi đăng nhập để mở kênh `personal:<userId>`):
+   - Kiểm tra badge **WS LIVE** ở góc trên bên phải và panel **Live Bot Execution Feed** bên dưới bảng Bot.
+   - Tạo 1 Bot (`PORTFOLIO_REBALANCE`, `GRID_TRADING`, hoặc `ALPHA_SIGNAL`) rồi bấm **Start** / **Stop**: quan sát sự kiện `START` / `STOP` nhảy tức thì vào **Live Bot Execution Feed** và bảng Bot tự cập nhật không cần F5.
+2. Bấm nút **Profit** trên bất kỳ dòng Bot nào:
+   - Tab **Profit Chart & Metrics**: chuyển đổi `PnL (USDT)` $\leftrightarrow$ `ROI (%)`, bật/tắt đường **BTCUSDT Benchmark**, chọn khung `24h | 7d | 30d | all`. Khi bot đang giữ coin, biểu đồ sẽ stream **LIVE MARK-TO-MARKET** mượt từng tick ngay trên trình duyệt.
+   - Tab **Trades & Self-Audit**: xem danh sách `trade` gắn `bot_id` và bấm **Run Bot Self-Audit** (`GET /api/bots/:id/audit`) để đối soát Realized PnL, tổng phí và vị thế `bot_position`.
+3. Chuyển sang tab **Performance Compare** trên `/bots` để chọn tối đa 6 Bot và đối chiếu đường cong ROI% + Max Drawdown.
+4. Vào màn `/wallet` (tab **Paper Wallet**) để xem **Personal Equity Curve** (tách biệt hoàn toàn khỏi ví Binance tiền thật).
+
+---
+
+## 10. Xử Lý Sự Cố Thường Gặp (Troubleshooting)
 
 1. **Lỗi PowerShell không chạy được `npm`**:
    - Dùng `npm.cmd` thay cho `npm` (ví dụ `npm.cmd run start:dev`).

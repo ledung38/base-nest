@@ -43,7 +43,7 @@ export class RealtimeService {
   /**
    * Bắn dữ liệu vào 1 channel duy nhất trên Centrifugo
    */
-  async publish(channel: string, data: any): Promise<boolean> {
+  async publish(channel: string, data: unknown): Promise<boolean> {
     try {
       const payload: CentrifugoPublishRequest = { channel, data };
       const res = await this.axiosClient.post<CentrifugoPublishResponse>(
@@ -74,7 +74,7 @@ export class RealtimeService {
   /**
    * Bắn đồng thời dữ liệu vào nhiều channels (Broadcast)
    */
-  async broadcast(channels: string[], data: any): Promise<boolean> {
+  async broadcast(channels: string[], data: unknown): Promise<boolean> {
     if (!channels || channels.length === 0) return true;
 
     try {

@@ -21,14 +21,14 @@ export type RealtimeEventType =
 
 export interface CentrifugoPublishRequest {
   channel: string;
-  data: any;
+  data: unknown;
   b64data?: string;
   skip_history?: boolean;
 }
 
 export interface CentrifugoBroadcastRequest {
   channels: string[];
-  data: any;
+  data: unknown;
   b64data?: string;
   skip_history?: boolean;
 }

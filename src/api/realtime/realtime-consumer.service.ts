@@ -93,7 +93,7 @@ export class RealtimeConsumerService implements OnModuleInit {
   /**
    * Điều hướng xử lý từng loại Domain Event
    */
-  async handleDomainEvent(routingKey: string, payload: any): Promise<void> {
+  async handleDomainEvent(routingKey: string, payload: unknown): Promise<void> {
     // 1. Xử lý các sự kiện liên quan đến Order: order.queued, order.pending, order.rejected, order.cancelled
     if (routingKey.startsWith('order.')) {
       const orderEvent = payload as OrderDomainEvent;
