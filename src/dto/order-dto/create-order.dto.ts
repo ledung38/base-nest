@@ -1,7 +1,13 @@
-import { OrderSideEnum, OrderTypeEnum } from 'src/constant/trading.enum';
+import { IsInt, IsOptional, Min } from 'class-validator';
+import {
+  ExecutionModeEnum,
+  OrderSideEnum,
+  OrderTypeEnum,
+} from 'src/constant/trading.enum';
 import {
   IsSwaggerEnum,
   IsSwaggerFinancialDecimal,
+  IsSwaggerNumber,
   IsSwaggerString,
 } from 'src/decorator/swagger.decorator';
 
@@ -40,4 +46,29 @@ export class CreateOrderDto {
     description: 'Khối lượng tài sản cơ sở (ví dụ: 0.1 BTC)',
   })
   quantity: string;
+
+  @IsSwaggerEnum(
+    {
+      enum: ExecutionModeEnum,
+      default: ExecutionModeEnum.PAPER,
+      description:
+        'Chế độ thực thi: PAPER (tiền ảo nội bộ), BINANCE_TESTNET hoặc BINANCE_LIVE (gửi thẳng sang Binance)',
+    },
+    false,
+  )
+  @IsOptional()
+  executionMode?: ExecutionModeEnum;
+
+  @IsSwaggerNumber(
+    {
+      default: 1,
+      description:
+        'ID của Exchange API Key (bắt buộc khi executionMode là BINANCE_TESTNET hoặc BINANCE_LIVE)',
+    },
+    false,
+  )
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  credentialId?: number;
 }

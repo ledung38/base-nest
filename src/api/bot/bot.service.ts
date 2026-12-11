@@ -4,11 +4,17 @@ import {
   Logger,
   NotFoundException,
   OnModuleInit,
+  Optional,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
+import { ExchangeCredentialService } from 'src/api/execution/exchange-credential.service';
 import { OrderRabbitmqService } from 'src/api/order/order-rabbitmq.service';
 import { TradeDomainEvent } from 'src/api/order/order.interface';
-import { BotTypeEnum, MarketModeEnum } from 'src/constant/trading.enum';
+import {
+  BotTypeEnum,
+  ExecutionModeEnum,
+  MarketModeEnum,
+} from 'src/constant/trading.enum';
 import { CreateBotDto } from 'src/dto/bot-dto/create-bot.dto';
 import { BotConfig } from 'src/entities/bot-config.entity';
 import { Repository } from 'typeorm';
@@ -31,7 +37,8 @@ export class BotService implements OnModuleInit {
     private readonly gridWorker: GridTradingWorker,
     private readonly signalWorker: SignalConsumerService,
     private readonly rabbitmqService: OrderRabbitmqService,
-    private readonly portfolioRebalancer?: PortfolioRebalancerService,
+    @Optional() private readonly portfolioRebalancer?: PortfolioRebalancerService,
+    @Optional() private readonly credentialService?: ExchangeCredentialService,
   ) {}
 
   async onModuleInit() {
@@ -105,6 +112,26 @@ export class BotService implements OnModuleInit {
       throw new BadRequestException('Cặp giao dịch (symbol) là bắt buộc');
     }
 
+    const executionMode = dto.executionMode || ExecutionModeEnum.PAPER;
+    let credentialId: number | null = null;
+    if (executionMode !== ExecutionModeEnum.PAPER) {
+      if (!dto.credentialId) {
+        throw new BadRequestException(
+          `Bot chế độ ${executionMode} bắt buộc phải chọn Exchange API Key (credentialId)`,
+        );
+      }
+      if (this.credentialService) {
+        const verified = await this.credentialService.getDecryptedCredential(
+          userId,
+          dto.credentialId,
+          executionMode,
+        );
+        credentialId = verified.id;
+      } else {
+        credentialId = dto.credentialId;
+      }
+    }
+
     const bot = this.botConfigRepo.create({
       userId,
       name: dto.name,
@@ -112,6 +139,8 @@ export class BotService implements OnModuleInit {
       symbol: resolvedSymbol,
       marketMode: dto.marketMode || MarketModeEnum.SPOT,
       leverage: dto.leverage || 1,
+      executionMode,
+      credentialId,
       parameters: dto.parameters,
       isActive: false,
       realizedPnl: '0.00000000',

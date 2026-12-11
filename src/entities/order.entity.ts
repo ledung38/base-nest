@@ -1,5 +1,6 @@
 import { EntityNameConst } from 'src/constant/entity-name';
 import {
+  ExecutionModeEnum,
   MarketModeEnum,
   OrderSideEnum,
   OrderStatusEnum,
@@ -108,6 +109,42 @@ export class Order extends AbstractTimeEntity {
     default: false,
   })
   reduceOnly: boolean;
+
+  @Column({
+    name: 'execution_mode',
+    type: 'varchar',
+    length: 24,
+    default: ExecutionModeEnum.PAPER,
+  })
+  executionMode: ExecutionModeEnum;
+
+  @Column({ name: 'credential_id', type: 'int', nullable: true })
+  credentialId: number | null;
+
+  @Column({
+    name: 'exchange_order_id',
+    type: 'varchar',
+    length: 64,
+    nullable: true,
+  })
+  exchangeOrderId: string | null;
+
+  @Column({
+    name: 'exchange_client_order_id',
+    type: 'varchar',
+    length: 64,
+    nullable: true,
+  })
+  exchangeClientOrderId: string | null;
+
+  @Column({
+    name: 'average_fill_price',
+    type: 'numeric',
+    precision: 28,
+    scale: 8,
+    nullable: true,
+  })
+  averageFillPrice: string | null;
 
   @Column({
     name: 'status',

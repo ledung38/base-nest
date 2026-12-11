@@ -10,6 +10,7 @@ import { AccountModule } from './api/account/account.module';
 import { MarketModule } from './api/market/market.module';
 import { OrderModule } from './api/order/order.module';
 import { MatchingModule } from './api/matching/matching.module';
+import { ExecutionModule } from './api/execution/execution.module';
 import { RealtimeModule } from './api/realtime/realtime.module';
 import { BotModule } from './api/bot/bot.module';
 import { AppController } from './app.controller';
@@ -43,6 +44,7 @@ import { RequestLogMiddleware } from './middleware/request-log.middleware';
     UploadModule,
     AccountModule,
     MarketModule,
+    ExecutionModule,
     OrderModule,
     MatchingModule,
     RealtimeModule,

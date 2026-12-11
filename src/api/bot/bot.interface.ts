@@ -1,6 +1,7 @@
 import { KlineInterval } from 'src/api/market/market.interface';
 import {
   BotTypeEnum,
+  ExecutionModeEnum,
   MarketModeEnum,
   OrderSideEnum,
 } from 'src/constant/trading.enum';
@@ -85,6 +86,8 @@ export interface BotRuntimeState {
   symbol: string;
   botType: BotTypeEnum;
   marketMode?: MarketModeEnum;
+  executionMode?: ExecutionModeEnum;
+  credentialId?: number | null;
   isActive: boolean;
   // Trạng thái lưới cho Grid Bot
   gridLevels?: GridLevelState[];

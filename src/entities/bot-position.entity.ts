@@ -1,5 +1,6 @@
 import { EntityNameConst } from 'src/constant/entity-name';
 import {
+  ExecutionModeEnum,
   MarginModeEnum,
   MarketModeEnum,
   PositionSideEnum,
@@ -25,6 +26,14 @@ export class BotPosition extends AbstractTimeEntity {
     default: MarketModeEnum.SPOT,
   })
   marketMode: MarketModeEnum;
+
+  @Column({
+    name: 'execution_mode',
+    type: 'varchar',
+    length: 24,
+    default: ExecutionModeEnum.PAPER,
+  })
+  executionMode: ExecutionModeEnum;
 
   @Column({
     name: 'position_side',

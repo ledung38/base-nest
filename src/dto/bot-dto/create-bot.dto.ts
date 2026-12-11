@@ -7,7 +7,11 @@ import {
   Max,
   Min,
 } from 'class-validator';
-import { BotTypeEnum, MarketModeEnum } from 'src/constant/trading.enum';
+import {
+  BotTypeEnum,
+  ExecutionModeEnum,
+  MarketModeEnum,
+} from 'src/constant/trading.enum';
 import {
   IsSwaggerBoolean,
   IsSwaggerEnum,
@@ -65,6 +69,31 @@ export class CreateBotDto {
   @Min(1)
   @Max(125)
   leverage?: number;
+
+  @IsSwaggerEnum(
+    {
+      enum: ExecutionModeEnum,
+      default: ExecutionModeEnum.PAPER,
+      description:
+        'Chế độ thực thi: PAPER (tiền ảo nội bộ), BINANCE_TESTNET hoặc BINANCE_LIVE (tiền thật)',
+    },
+    false,
+  )
+  @IsOptional()
+  executionMode?: ExecutionModeEnum;
+
+  @IsSwaggerNumber(
+    {
+      default: 1,
+      description:
+        'ID của Exchange API Key (bắt buộc khi executionMode là BINANCE_TESTNET hoặc BINANCE_LIVE)',
+    },
+    false,
+  )
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  credentialId?: number;
 
   @IsObject()
   @IsNotEmpty()

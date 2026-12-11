@@ -65,3 +65,14 @@ export enum MarginModeEnum {
   CROSS = 'CROSS',
 }
 
+export enum ExecutionModeEnum {
+  PAPER = 'PAPER',
+  BINANCE_TESTNET = 'BINANCE_TESTNET',
+  BINANCE_LIVE = 'BINANCE_LIVE',
+}
+
+export enum ExchangeEnvironmentEnum {
+  TESTNET = 'TESTNET',
+  LIVE = 'LIVE',
+}
+

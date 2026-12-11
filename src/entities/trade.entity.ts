@@ -1,5 +1,5 @@
 import { EntityNameConst } from 'src/constant/entity-name';
-import { OrderSideEnum } from 'src/constant/trading.enum';
+import { ExecutionModeEnum, OrderSideEnum } from 'src/constant/trading.enum';
 import { Column, Entity, Index, JoinColumn, ManyToOne } from 'typeorm';
 import { Admin } from './admin.entity';
 import { AbstractTimeEntity } from './entity.interface';
@@ -82,6 +82,30 @@ export class Trade extends AbstractTimeEntity {
     default: false,
   })
   isSimulatedLiquidity: boolean;
+
+  @Column({
+    name: 'execution_mode',
+    type: 'varchar',
+    length: 24,
+    default: ExecutionModeEnum.PAPER,
+  })
+  executionMode: ExecutionModeEnum;
+
+  @Column({
+    name: 'exchange_trade_id',
+    type: 'varchar',
+    length: 64,
+    nullable: true,
+  })
+  exchangeTradeId: string | null;
+
+  @Column({
+    name: 'fee_asset',
+    type: 'varchar',
+    length: 20,
+    nullable: true,
+  })
+  feeAsset: string | null;
 
   // Relations
   @ManyToOne(() => Order, { onDelete: 'SET NULL', nullable: true })

@@ -5,6 +5,7 @@ import { KLINE_INTERVALS, KlineInterval } from 'src/api/market/market.interface'
 import { OrderService } from 'src/api/order/order.service';
 import {
   BotTypeEnum,
+  ExecutionModeEnum,
   OrderSideEnum,
   OrderTypeEnum,
 } from 'src/constant/trading.enum';
@@ -75,6 +76,8 @@ export class SignalConsumerService {
       userId: bot.userId,
       symbol: bot.symbol.toUpperCase(),
       botType: BotTypeEnum.ALPHA_SIGNAL,
+      executionMode: bot.executionMode || ExecutionModeEnum.PAPER,
+      credentialId: bot.credentialId ?? null,
       isActive: true,
       strategyCode: params.strategyCode.trim(),
       candleInterval: interval,
@@ -202,6 +205,9 @@ export class SignalConsumerService {
       );
 
       try {
+        const isLiveMode =
+          runtime.executionMode &&
+          runtime.executionMode !== ExecutionModeEnum.PAPER;
         // Bắt buộc đúng thứ tự tham số: (userId, idempotencyKey, dto)
         const result = await this.orderService.createOrder(
           runtime.userId,
@@ -211,6 +217,12 @@ export class SignalConsumerService {
             side,
             type: OrderTypeEnum.MARKET,
             quantity: runtime.orderQuantity!,
+            ...(isLiveMode
+              ? {
+                  executionMode: runtime.executionMode,
+                  credentialId: runtime.credentialId ?? undefined,
+                }
+              : {}),
           },
         );
 

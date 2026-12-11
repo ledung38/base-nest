@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { ExecutionModule } from 'src/api/execution/execution.module';
 import { MarketModule } from 'src/api/market/market.module';
 import { OrderModule } from 'src/api/order/order.module';
 import { BotConfig } from 'src/entities/bot-config.entity';
@@ -15,6 +16,7 @@ import { GridTradingWorker } from './workers/grid-trading.worker';
     TypeOrmModule.forFeature([BotConfig, BotPosition]),
     OrderModule,
     MarketModule,
+    ExecutionModule,
   ],
   controllers: [BotController],
   providers: [

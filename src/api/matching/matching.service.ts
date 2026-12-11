@@ -17,6 +17,7 @@ import {
   TradeDomainEvent,
 } from 'src/api/order/order.interface';
 import {
+  ExecutionModeEnum,
   OrderSideEnum,
   OrderStatusEnum,
   OrderTypeEnum,
@@ -132,6 +133,10 @@ export class MatchingService implements OnModuleInit {
 
       let restoredCount = 0;
       for (const ord of activeOrders) {
+        // GUARD SẮT: Tuyệt đối KHÔNG nạp lệnh BINANCE_TESTNET / BINANCE_LIVE vào OrderBook nội bộ!
+        if (ord.executionMode && ord.executionMode !== ExecutionModeEnum.PAPER) {
+          continue;
+        }
         const ob = this.getOrCreateOrderBook(ord.symbol);
         if (!ob) continue;
 
@@ -174,6 +179,14 @@ export class MatchingService implements OnModuleInit {
     routingKey: string,
     event: OrderDomainEvent,
   ): Promise<void> {
+    // GUARD SẮT LỚP 1: Mọi lệnh BINANCE_TESTNET / BINANCE_LIVE tuyệt đối KHÔNG đi qua Matching Engine nội bộ
+    if (
+      event.executionMode &&
+      event.executionMode !== ExecutionModeEnum.PAPER
+    ) {
+      return;
+    }
+
     if (routingKey === 'order.cancelled') {
       const ob = this.orderbooks.get(event.symbol);
       if (ob) {
@@ -192,6 +205,14 @@ export class MatchingService implements OnModuleInit {
 
       if (!order) {
         this.logger.warn(`Order #${event.orderId} not found for matching.`);
+        return;
+      }
+
+      // GUARD SẮT LỚP 2: Kiểm tra trực tiếp cột execution_mode trong DB trước khi đưa vào OrderBook
+      if (
+        order.executionMode &&
+        order.executionMode !== ExecutionModeEnum.PAPER
+      ) {
         return;
       }
 

@@ -55,6 +55,8 @@ export const ENV = {
   BINANCE: {
     WS_URL: process.env.BINANCE_WS_URL || 'wss://stream.binance.com:9443/ws',
     REST_URL: process.env.BINANCE_REST_URL || 'https://api.binance.com',
+    TESTNET_REST_URL:
+      process.env.BINANCE_TESTNET_REST_URL || 'https://testnet.binance.vision',
     SYMBOLS: (process.env.BINANCE_SYMBOLS || 'btcusdt,ethusdt,solusdt')
       .split(',')
       .map((s) => s.trim())
@@ -66,6 +68,11 @@ export const ENV = {
       .map((s) => s.trim())
       .filter(Boolean),
     KLINE_WARMUP_BARS: Number(process.env.KLINE_WARMUP_BARS) || 1000,
+  },
+  SECURITY: {
+    CREDENTIAL_ENCRYPTION_KEY:
+      process.env.CREDENTIAL_ENCRYPTION_KEY ||
+      'fintrade-dev-aes-256-gcm-master-key-change-in-production',
   },
   JWT: {
     JWT_SECRET: process.env.JWT_SECRET || 'super-jwt-secret-key-change-me-in-production',

@@ -9,9 +9,11 @@ import { UniverseService } from 'src/api/market/universe.service';
 import { OrderService } from 'src/api/order/order.service';
 import {
   BotTypeEnum,
+  ExecutionModeEnum,
   MarginModeEnum,
   MarketModeEnum,
   OrderSideEnum,
+  OrderStatusEnum,
   OrderTypeEnum,
   PositionSideEnum,
 } from 'src/constant/trading.enum';
@@ -144,6 +146,8 @@ export class PortfolioRebalancerService {
       symbol: (bot.symbol || params.universe).toUpperCase(),
       botType: BotTypeEnum.PORTFOLIO_REBALANCE,
       marketMode: bot.marketMode || MarketModeEnum.SPOT,
+      executionMode: bot.executionMode || ExecutionModeEnum.PAPER,
+      credentialId: bot.credentialId ?? null,
       isActive: true,
       strategyCode: params.strategyCode,
       universe: params.universe.toUpperCase(),
@@ -478,6 +482,9 @@ export class PortfolioRebalancerService {
       leg.side,
     );
 
+    const isLiveMode =
+      bot.executionMode && bot.executionMode !== ExecutionModeEnum.PAPER;
+
     try {
       const res = await this.orderService.createOrder(
         bot.userId,
@@ -487,6 +494,12 @@ export class PortfolioRebalancerService {
           side: leg.side,
           type: OrderTypeEnum.MARKET,
           quantity: leg.quantity,
+          ...(isLiveMode
+            ? {
+                executionMode: bot.executionMode,
+                credentialId: bot.credentialId ?? undefined,
+              }
+            : {}),
         },
       );
 
@@ -495,15 +508,42 @@ export class PortfolioRebalancerService {
         return false;
       }
 
-      const execPrice = res.order?.price || leg.estPrice;
+      let filledQty = leg.quantity;
+      let execPrice = res.order?.price || leg.estPrice;
+
+      // Ở chế độ LIVE (Binance Testnet/Production):
+      // Bắt buộc chờ kết quả khớp thật từ Binance (đảm bảo Sell-First về USDT trước khi Buy-After)
+      // và chỉ cập nhật bot_position theo số khớp THỰC TẾ (tránh Position Drift!).
+      if (isLiveMode && res.order?.id && this.orderService.waitForLiveOrderCompletion) {
+        const finalOrder = await this.orderService.waitForLiveOrderCompletion(
+          res.order.id,
+          8000,
+        );
+        if (
+          !finalOrder ||
+          finalOrder.status === OrderStatusEnum.REJECTED ||
+          finalOrder.status === OrderStatusEnum.CANCELLED ||
+          new BigNumber(finalOrder.filledQuantity || '0').isLessThanOrEqualTo(0)
+        ) {
+          this.totalOrderErrors += 1;
+          this.logger.warn(
+            `[LiveRebalanceNotFilled] Bot #${bot.botId} ${leg.side} ${leg.symbol} ended with status=${finalOrder?.status ?? 'UNKNOWN'} reason=${finalOrder?.rejectReason ?? 'none'}`,
+          );
+          return false;
+        }
+        filledQty = finalOrder.filledQuantity;
+        execPrice = finalOrder.averageFillPrice || finalOrder.price || leg.estPrice;
+      }
+
       await this.applyPositionDelta(
         bot.botId,
         leg.symbol,
         marketMode,
         leg.side,
-        leg.quantity,
+        filledQty,
         execPrice,
         leg.isFullExit,
+        bot.executionMode || ExecutionModeEnum.PAPER,
       );
 
       return true;
@@ -527,6 +567,7 @@ export class PortfolioRebalancerService {
     deltaQtyStr: string,
     execPriceStr: string,
     isFullExit = false,
+    executionMode: ExecutionModeEnum = ExecutionModeEnum.PAPER,
   ): Promise<BotPosition> {
     const upperSym = symbol.toUpperCase();
     const deltaQtyBN = new BigNumber(deltaQtyStr);
@@ -546,6 +587,7 @@ export class PortfolioRebalancerService {
         botId,
         symbol: upperSym,
         marketMode,
+        executionMode,
         positionSide: PositionSideEnum.LONG,
         quantity: '0.00000000',
         avgEntryPrice: '0.00000000',

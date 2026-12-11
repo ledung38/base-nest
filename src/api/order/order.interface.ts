@@ -1,4 +1,5 @@
 import {
+  ExecutionModeEnum,
   OrderSideEnum,
   OrderStatusEnum,
   OrderTypeEnum,
@@ -16,6 +17,8 @@ export interface OrderQueueMessage {
   quantity: string;
   lockedCurrency: string;
   requiredLockAmount: string;
+  executionMode?: ExecutionModeEnum;
+  credentialId?: number | null;
   enqueuedAt: number;
 }
 
@@ -24,6 +27,7 @@ export type OrderEventRoutingKey =
   | 'order.pending'
   | 'order.rejected'
   | 'order.cancelled'
+  | 'order.live_updated'
   | 'trade.executed';
 
 export interface OrderDomainEvent {
@@ -37,6 +41,8 @@ export interface OrderDomainEvent {
   quantity: string;
   lockedCurrency: string;
   lockedAmount: string;
+  executionMode?: ExecutionModeEnum;
+  exchangeOrderId?: string | null;
   status: OrderStatusEnum;
   rejectReason?: string | null;
   timestamp: number;

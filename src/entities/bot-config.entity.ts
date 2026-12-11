@@ -1,5 +1,9 @@
 import { EntityNameConst } from 'src/constant/entity-name';
-import { BotTypeEnum, MarketModeEnum } from 'src/constant/trading.enum';
+import {
+  BotTypeEnum,
+  ExecutionModeEnum,
+  MarketModeEnum,
+} from 'src/constant/trading.enum';
 import { Column, Entity, Index, JoinColumn, ManyToOne } from 'typeorm';
 import { Admin } from './admin.entity';
 import { AbstractTimeEntity } from './entity.interface';
@@ -43,6 +47,17 @@ export class BotConfig extends AbstractTimeEntity {
     default: 1,
   })
   leverage: number;
+
+  @Column({
+    name: 'execution_mode',
+    type: 'varchar',
+    length: 24,
+    default: ExecutionModeEnum.PAPER,
+  })
+  executionMode: ExecutionModeEnum;
+
+  @Column({ name: 'credential_id', type: 'int', nullable: true })
+  credentialId: number | null;
 
   @Column({
     name: 'realized_pnl',
