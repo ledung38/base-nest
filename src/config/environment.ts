@@ -60,7 +60,7 @@ export const ENV = {
       .map((s) => s.trim())
       .filter(Boolean),
     KLINE_INTERVALS: (
-      process.env.BINANCE_KLINE_INTERVALS || '1m,5m,15m,1h,1d'
+      process.env.BINANCE_KLINE_INTERVALS || '1m,5m,15m,1h,4h,1d'
     )
       .split(',')
       .map((s) => s.trim())

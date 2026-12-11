@@ -41,4 +41,14 @@ export class GetCandlesDto {
   @Min(1)
   @Max(1000)
   limit?: number = 100;
+
+  @ApiPropertyOptional({
+    description:
+      'Epoch ms kết thúc (inclusive) để kéo lùi lịch sử vô hạn (Infinite Scroll)',
+  })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  endTime?: number;
 }

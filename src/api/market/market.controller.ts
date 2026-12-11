@@ -67,9 +67,9 @@ export class MarketController {
 
   @Get('/candles')
   @ApiOperation({
-    summary: 'Lấy dữ liệu nến (OHLCV) để vẽ đồ thị TradingView',
+    summary: 'Lấy dữ liệu nến (OHLCV) để vẽ đồ thị TradingView (hỗ trợ mọi altcoin & kéo lùi lịch sử)',
     description:
-      '1s lấy từ tick aggregator; 1m/5m/15m/1h/1d lấy nến chốt từ CandleStore kèm nến đang chạy cho biểu đồ UI',
+      '1s lấy từ tick aggregator; 1m/5m/15m/1h/4h/1d ưu tiên CandleStore và tự động fallback Binance REST on-demand khi thiếu hoặc kéo lùi endTime',
   })
   @ApiHandleResponse({
     summary: 'Get candlesticks for charting',
@@ -80,23 +80,38 @@ export class MarketController {
     const limit = query.limit || 100;
 
     if (interval === '1s') {
-      return this.candleAggregator.getCandles(query.symbol, '1s', limit);
+      const oneSec = this.candleAggregator.getCandles(query.symbol, '1s', limit);
+      if (query.endTime !== undefined) {
+        return oneSec.filter((c) => c.openTime <= query.endTime!);
+      }
+      return oneSec;
     }
 
-    const closed = await this.candleStore.getClosedCandles(
+    const candles = await this.klineBackfill.getChartCandles(
       query.symbol,
       interval as KlineInterval,
       limit,
+      query.endTime,
     );
-    const active = this.candleAggregator.getActiveCandle(query.symbol, interval);
-    if (
-      active &&
-      (closed.length === 0 ||
-        active.openTime > closed[closed.length - 1].openTime)
-    ) {
-      return [...closed, active].slice(-limit);
+
+    // Chỉ ghép nến live đang chạy khi không phải truy vấn lịch sử sâu (`endTime`)
+    if (query.endTime === undefined) {
+      const active = this.candleAggregator.getActiveCandle(
+        query.symbol,
+        interval,
+      );
+      if (active) {
+        const last = candles[candles.length - 1];
+        if (!last || active.openTime > last.openTime) {
+          return [...candles, active].slice(-limit);
+        }
+        if (active.openTime === last.openTime) {
+          return [...candles.slice(0, -1), active];
+        }
+      }
     }
-    return closed;
+
+    return candles;
   }
 
   @Get('/klines')

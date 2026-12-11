@@ -30,6 +30,7 @@ describe('KlineBackfillService (Warm-up & Gap Patch)', () => {
     mockStore = {
       loadBufferFromDb: jest.fn().mockResolvedValue(0),
       getLatestOpenTime: jest.fn().mockResolvedValue(null),
+      getClosedCandles: jest.fn().mockResolvedValue([]),
       saveClosedCandlesBatch: jest
         .fn()
         .mockImplementation((arr: Candlestick[]) => Promise.resolve(arr.length)),
@@ -86,5 +87,60 @@ describe('KlineBackfillService (Warm-up & Gap Patch)', () => {
     expect(mockRest.fetchKlines).not.toHaveBeenCalled();
     expect(mockRest.fetchKlinesRange).not.toHaveBeenCalled();
     expect(saved).toBe(0);
+  });
+
+  it('should serve getChartCandles directly from CandleStore without REST call when store has enough bars', async () => {
+    const stored = [sampleCandle(1700000000000), sampleCandle(1700000300000)];
+    mockStore.getClosedCandles.mockResolvedValue(stored);
+
+    const res = await service.getChartCandles('BTCUSDT', '5m', 2);
+
+    expect(res).toEqual(stored);
+    expect(mockRest.fetchKlines).not.toHaveBeenCalled();
+  });
+
+  it('should fetch altcoin candles on-demand from Binance REST and cache for subsequent calls', async () => {
+    const zecCandles: Candlestick[] = [
+      { ...sampleCandle(1700000000000), symbol: 'ZECUSDT', interval: '1h' },
+      {
+        ...sampleCandle(1700003600000),
+        symbol: 'ZECUSDT',
+        interval: '1h',
+        isClosed: false,
+      },
+    ];
+    mockStore.getClosedCandles.mockResolvedValue([]);
+    mockRest.fetchKlines.mockResolvedValue(zecCandles);
+
+    const first = await service.getChartCandles('zecusdt', '1h', 200);
+    const second = await service.getChartCandles('ZECUSDT', '1h', 200);
+
+    expect(first).toHaveLength(2);
+    expect(second).toHaveLength(2);
+    expect(mockRest.fetchKlines).toHaveBeenCalledTimes(1);
+    expect(mockRest.fetchKlines).toHaveBeenCalledWith({
+      symbol: 'ZECUSDT',
+      interval: '1h',
+      limit: 200,
+      closedOnly: false,
+    });
+  });
+
+  it('should fetch deeper historical candles via Binance REST when endTime pagination exceeds CandleStore', async () => {
+    const endTime = 1699999999999;
+    const older = [sampleCandle(1699999400000), sampleCandle(1699999700000)];
+    mockStore.getClosedCandles.mockResolvedValue([]);
+    mockRest.fetchKlines.mockResolvedValue(older);
+
+    const res = await service.getChartCandles('BTCUSDT', '5m', 300, endTime);
+
+    expect(mockRest.fetchKlines).toHaveBeenCalledWith({
+      symbol: 'BTCUSDT',
+      interval: '5m',
+      limit: 300,
+      endTime,
+      closedOnly: true,
+    });
+    expect(res.map((c) => c.openTime)).toEqual([1699999400000, 1699999700000]);
   });
 });
