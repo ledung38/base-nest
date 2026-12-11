@@ -58,7 +58,14 @@ export class RealtimeConsumerService implements OnModuleInit {
       });
     });
 
-    this.logger.log('Subscribed to CandleAggregator live ticks & candles stream for Centrifugo broadcast.');
+    // 3. Luồng Binance L2 Depth (@depth20@1000ms) -> kích hoạt broadcast Merged OrderBook có throttle
+    this.candleAggregator.onExternalDepth?.((symbol) => {
+      this.orderbookThrottler.trigger(symbol, (sym) =>
+        this.broadcastOrderbookDepth(sym),
+      );
+    });
+
+    this.logger.log('Subscribed to CandleAggregator live ticks, candles & L2 depth stream for Centrifugo broadcast.');
   }
 
   /**
@@ -145,11 +152,11 @@ export class RealtimeConsumerService implements OnModuleInit {
   }
 
   /**
-   * Lấy snapshot L2 Depth mới nhất và phát qua Centrifugo
+   * Lấy snapshot L2 Depth (Merged: Binance + Internal) mới nhất và phát qua Centrifugo
    */
   async broadcastOrderbookDepth(symbol: string): Promise<void> {
     try {
-      const depth = this.matchingService.getOrderBookDepth(symbol, 20);
+      const depth = this.matchingService.getOrderBookDepth(symbol, 20, 'merged');
       const channel = CENTRIFUGO_CHANNELS.orderbook(symbol);
 
       await this.realtimeService.publish(channel, {

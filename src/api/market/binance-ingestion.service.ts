@@ -150,9 +150,10 @@ export class BinanceIngestionService implements OnModuleInit, OnModuleDestroy {
     // 1. Luồng giá live toàn sàn (1 gói/giây, siêu nhẹ)
     streamSet.add('!miniTicker@arr');
 
-    // 2. Luồng @trade & @kline cho nhóm coin featured (UI sâu)
+    // 2. Luồng @trade, @depth20@1000ms & @kline cho nhóm coin featured (UI sâu)
     for (const sym of featuredSymbols) {
       streamSet.add(`${sym}@trade`);
+      streamSet.add(`${sym}@depth20@1000ms`);
       for (const interval of intervals) {
         streamSet.add(`${sym}@kline_${interval}`);
       }
@@ -270,6 +271,33 @@ export class BinanceIngestionService implements OnModuleInit, OnModuleDestroy {
             ts,
             'mini_ticker',
             String(item.v || '0'),
+          );
+        }
+        return;
+      }
+
+      // 0.5. Luồng Partial Book Depth (@depth20@1000ms) cho nhóm coin featured
+      if (
+        typeof parsed.stream === 'string' &&
+        parsed.stream.includes('@depth') &&
+        Array.isArray(data.bids) &&
+        Array.isArray(data.asks)
+      ) {
+        const symFromStream = parsed.stream.split('@')[0]?.toUpperCase();
+        if (symFromStream) {
+          const bids = (data.bids as [string, string][]).map(([price, quantity]) => ({
+            price: String(price),
+            quantity: String(quantity),
+          }));
+          const asks = (data.asks as [string, string][]).map(([price, quantity]) => ({
+            price: String(price),
+            quantity: String(quantity),
+          }));
+          this.candleAggregator.updateExternalDepth?.(
+            symFromStream,
+            bids,
+            asks,
+            Date.now(),
           );
         }
         return;

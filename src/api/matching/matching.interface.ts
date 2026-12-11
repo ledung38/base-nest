@@ -34,10 +34,14 @@ export interface MatchExecutionResult {
   isFullyFilled: boolean;
 }
 
+export type OrderBookSource = 'merged' | 'internal';
+
 export interface OrderBookLevel {
   price: string;
   quantity: string;
   orderCount: number;
+  internalQuantity?: string;
+  externalQuantity?: string;
 }
 
 export interface OrderBookDepth {
@@ -45,4 +49,5 @@ export interface OrderBookDepth {
   bids: OrderBookLevel[];
   asks: OrderBookLevel[];
   timestamp: number;
+  source?: OrderBookSource;
 }

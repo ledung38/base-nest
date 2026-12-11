@@ -25,6 +25,20 @@ export class CandleAggregatorService {
   // Ring buffer lưu trữ lịch sử nến 1s đã hoàn thành: key = `${symbol}_1s`
   private candleHistory = new Map<string, Candlestick[]>();
 
+  // Snapshot L2 Orderbook từ Binance (@depth20@1000ms cho featured hoặc REST cache cho altcoin)
+  private externalDepths = new Map<
+    string,
+    {
+      symbol: string;
+      bids: { price: string; quantity: string }[];
+      asks: { price: string; quantity: string }[];
+      timestamp: number;
+    }
+  >();
+
+  // Callback listeners khi có cập nhật sổ lệnh L2 từ Binance
+  private readonly externalDepthListeners: ((symbol: string) => void)[] = [];
+
   // Danh sách các cặp giao dịch mặc định ban đầu (sẽ được UniverseService cập nhật động từ /exchangeInfo)
   private supportedSymbols: MarketSymbolInfo[] = [
     {
@@ -325,6 +339,46 @@ export class CandleAggregatorService {
    */
   getSymbolInfo(symbol: string): MarketSymbolInfo | undefined {
     return this.symbolMap.get(symbol.toUpperCase());
+  }
+
+  /**
+   * Đăng ký callback nhận sự kiện cập nhật sổ lệnh L2 từ Binance (@depth20)
+   */
+  onExternalDepth(listener: (symbol: string) => void): void {
+    this.externalDepthListeners.push(listener);
+  }
+
+  /**
+   * Cập nhật snapshot sổ lệnh L2 Binance trong RAM (Display-Layer cho Merged OrderBook)
+   */
+  updateExternalDepth(
+    symbol: string,
+    bids: { price: string; quantity: string }[],
+    asks: { price: string; quantity: string }[],
+    timestamp = Date.now(),
+  ): void {
+    const upper = symbol.trim().toUpperCase();
+    this.externalDepths.set(upper, {
+      symbol: upper,
+      bids,
+      asks,
+      timestamp,
+    });
+
+    for (const listener of this.externalDepthListeners) {
+      try {
+        listener(upper);
+      } catch {
+        // Tránh lỗi listener ảnh hưởng tới luồng ingestion
+      }
+    }
+  }
+
+  /**
+   * Đọc snapshot sổ lệnh L2 Binance mới nhất trong RAM
+   */
+  getExternalDepth(symbol: string) {
+    return this.externalDepths.get(symbol.trim().toUpperCase()) ?? null;
   }
 
   /**

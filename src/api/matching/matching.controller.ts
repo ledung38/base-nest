@@ -9,7 +9,7 @@ import { ApiOperation, ApiQuery } from '@nestjs/swagger';
 import { ApiHandleResponse } from 'src/decorator/api.decorator';
 import { IsAuthController } from 'src/decorator/auth.decorator';
 import { RequestAuth } from 'src/dto/common-request.dto';
-import { OrderBookDepth } from './matching.interface';
+import { OrderBookDepth, OrderBookSource } from './matching.interface';
 import { MatchingService } from './matching.service';
 
 @IsAuthController('matching', 'In-Memory Matching Engine & Trades', false)
@@ -18,9 +18,9 @@ export class MatchingController {
 
   @Get('/orderbook/:symbol')
   @ApiOperation({
-    summary: 'Lấy L2 Orderbook Depth (Sổ lệnh khớp lệnh trong RAM)',
+    summary: 'Lấy L2 Orderbook Depth (hỗ trợ chế độ gộp Binance + Internal hoặc chỉ Internal)',
     description:
-      'Trả về danh sách các mức giá BIDS và ASKS được gom khối lượng theo thuật toán Price-Time Priority',
+      'source=merged (mặc định): gộp thanh khoản Binance L2 + lệnh treo nội bộ FinTrade bằng BigNumber; source=internal: chỉ sổ lệnh nội bộ',
   })
   @ApiQuery({
     name: 'limit',
@@ -28,18 +28,29 @@ export class MatchingController {
     example: 20,
     description: 'Số lượng mức giá tối đa mỗi bên Bids/Asks',
   })
+  @ApiQuery({
+    name: 'source',
+    required: false,
+    enum: ['merged', 'internal'],
+    example: 'merged',
+    description: 'Chế độ hiển thị sổ lệnh: merged (Binance + Internal) hoặc internal',
+  })
   @ApiHandleResponse({
     summary: 'Get L2 Orderbook Depth',
     type: Object,
     httpStatus: HttpStatus.OK,
   })
-  getOrderBookDepth(
+  async getOrderBookDepth(
     @Param('symbol') symbol: string,
     @Query('limit') limit?: number,
-  ): OrderBookDepth {
-    return this.matchingService.getOrderBookDepth(
+    @Query('source') source?: string,
+  ): Promise<OrderBookDepth> {
+    const resolvedSource: OrderBookSource =
+      source === 'internal' ? 'internal' : 'merged';
+    return await this.matchingService.getOrderBookDepthWithFallback(
       symbol,
       limit ? Number(limit) : 20,
+      resolvedSource,
     );
   }
 

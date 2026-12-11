@@ -12,6 +12,7 @@ describe('BinanceIngestionService (@trade & @kline_<interval> Combined Stream)',
       processTick: jest.fn().mockReturnValue({ updatedCandles: [], closedCandles: [] }),
       handleExchangeKline: jest.fn(),
       updateReferencePrice: jest.fn().mockReturnValue(true),
+      updateExternalDepth: jest.fn(),
     };
     mockStore = {
       saveClosedCandle: jest.fn().mockResolvedValue(true),
@@ -38,6 +39,7 @@ describe('BinanceIngestionService (@trade & @kline_<interval> Combined Stream)',
     const streams = service.buildSubscribedStreams();
     expect(streams).toContain('!miniTicker@arr');
     expect(streams).toContain('btcusdt@trade');
+    expect(streams).toContain('btcusdt@depth20@1000ms');
     expect(streams).toContain('btcusdt@kline_1m');
     expect(streams).toContain('btcusdt@kline_5m');
     expect(streams).toContain('btcusdt@kline_15m');
@@ -79,6 +81,26 @@ describe('BinanceIngestionService (@trade & @kline_<interval> Combined Stream)',
       '12345',
     );
     expect(service.getStatus().totalMiniTickerBatchesReceived).toBe(1);
+  });
+
+  it('should parse @depth20@1000ms payload and update external L2 depth snapshot', () => {
+    const msg = JSON.stringify({
+      stream: 'btcusdt@depth20@1000ms',
+      data: {
+        lastUpdateId: 123456,
+        bids: [['95000.00', '1.25']],
+        asks: [['95010.00', '2.50']],
+      },
+    });
+
+    service.handleMessage(Buffer.from(msg));
+
+    expect(mockAggregator.updateExternalDepth).toHaveBeenCalledWith(
+      'BTCUSDT',
+      [{ price: '95000.00', quantity: '1.25' }],
+      [{ price: '95010.00', quantity: '2.50' }],
+      expect.any(Number),
+    );
   });
 
   it('should ignore Kafka/DB persistence when kline is still open (k.x = false)', () => {

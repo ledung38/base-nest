@@ -3,10 +3,12 @@ import {
   Logger,
   NotFoundException,
   OnModuleInit,
+  Optional,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import BigNumber from 'bignumber.js';
 import { AccountService } from 'src/api/account/account.service';
+import { BinanceRestService } from 'src/api/market/binance-rest.service';
 import { CandleAggregatorService } from 'src/api/market/candle-aggregator.service';
 import { MarketTick } from 'src/api/market/market.interface';
 import { OrderRabbitmqService } from 'src/api/order/order-rabbitmq.service';
@@ -26,14 +28,21 @@ import {
   MatchFill,
   OrderBookDepth,
   OrderBookEntry,
+  OrderBookSource,
 } from './matching.interface';
 import { OrderBook } from './orderbook';
+import {
+  formatInternalOrderBookDepth,
+  mergeOrderBookDepth,
+} from './orderbook-merger';
 
 @Injectable()
 export class MatchingService implements OnModuleInit {
   private readonly logger = new Logger(MatchingService.name);
   private readonly orderbooks = new Map<string, OrderBook>();
   private readonly MATCHING_EVENT_QUEUE = 'matching.events.queue';
+  private readonly EXTERNAL_DEPTH_TTL_MS = 2500;
+  private readonly inFlightDepthFetches = new Map<string, Promise<void>>();
 
   constructor(
     @InjectRepository(Order)
@@ -44,6 +53,7 @@ export class MatchingService implements OnModuleInit {
     private readonly accountService: AccountService,
     private readonly candleAggregator: CandleAggregatorService,
     private readonly rabbitmqService: OrderRabbitmqService,
+    @Optional() private readonly binanceRest?: BinanceRestService,
   ) {
     // 1. Khởi tạo In-Memory Orderbook cho các cặp giao dịch được hỗ trợ
     for (const s of this.candleAggregator.getSupportedSymbols()) {
@@ -480,14 +490,79 @@ export class MatchingService implements OnModuleInit {
   }
 
   /**
-   * Lấy L2 Orderbook Depth cho cặp coin
+   * Lấy L2 Orderbook Depth đồng bộ từ RAM (`merged` mặc định hoặc `internal`)
    */
-  getOrderBookDepth(symbol: string, limit = 20): OrderBookDepth {
+  getOrderBookDepth(
+    symbol: string,
+    limit = 20,
+    source: OrderBookSource = 'merged',
+  ): OrderBookDepth {
     const ob = this.getOrCreateOrderBook(symbol);
     if (!ob) {
       throw new NotFoundException(`Symbol ${symbol} không được hỗ trợ`);
     }
-    return ob.getDepth(limit);
+    const internalDepth = ob.getDepth(limit);
+    if (source === 'internal') {
+      return formatInternalOrderBookDepth(internalDepth);
+    }
+
+    const externalDepth = this.candleAggregator.getExternalDepth?.(symbol) ?? null;
+    return mergeOrderBookDepth(internalDepth, externalDepth, limit);
+  }
+
+  /**
+   * Lấy L2 Orderbook Depth kèm on-demand Binance REST `/api/v3/depth` (cache 2.5s) cho ~400 altcoin
+   */
+  async getOrderBookDepthWithFallback(
+    symbol: string,
+    limit = 20,
+    source: OrderBookSource = 'merged',
+  ): Promise<OrderBookDepth> {
+    const ob = this.getOrCreateOrderBook(symbol);
+    if (!ob) {
+      throw new NotFoundException(`Symbol ${symbol} không được hỗ trợ`);
+    }
+
+    const internalDepth = ob.getDepth(limit);
+    if (source === 'internal') {
+      return formatInternalOrderBookDepth(internalDepth);
+    }
+
+    const upper = symbol.trim().toUpperCase();
+    let externalDepth = this.candleAggregator.getExternalDepth?.(upper) ?? null;
+    const isStale =
+      !externalDepth || Date.now() - externalDepth.timestamp > this.EXTERNAL_DEPTH_TTL_MS;
+
+    if (isStale && this.binanceRest) {
+      const pending = this.inFlightDepthFetches.get(upper);
+      if (pending) {
+        await pending;
+      } else {
+        const fetchTask = this.binanceRest
+          .fetchOrderBookDepth(upper, Math.max(limit, 20))
+          .then((snap) => {
+            this.candleAggregator.updateExternalDepth?.(
+              snap.symbol,
+              snap.bids,
+              snap.asks,
+              snap.timestamp,
+            );
+          })
+          .catch((err) => {
+            this.logger.warn(
+              `On-demand Binance L2 depth fetch failed for ${upper}: ${(err as Error).message}`,
+            );
+          })
+          .finally(() => {
+            this.inFlightDepthFetches.delete(upper);
+          });
+        this.inFlightDepthFetches.set(upper, fetchTask);
+        await fetchTask;
+      }
+      externalDepth = this.candleAggregator.getExternalDepth?.(upper) ?? null;
+    }
+
+    return mergeOrderBookDepth(internalDepth, externalDepth, limit);
   }
 
   /**

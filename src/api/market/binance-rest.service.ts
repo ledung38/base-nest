@@ -264,6 +264,43 @@ export class BinanceRestService {
     return response.data || [];
   }
 
+  /**
+   * Lấy L2 Orderbook Snapshot (top 20 levels) từ Binance GET /api/v3/depth cho altcoin on-demand
+   */
+  async fetchOrderBookDepth(
+    symbol: string,
+    limit = 20,
+  ): Promise<{
+    symbol: string;
+    bids: { price: string; quantity: string }[];
+    asks: { price: string; quantity: string }[];
+    timestamp: number;
+  }> {
+    const upper = symbol.trim().toUpperCase();
+    const safeLimit = Math.min(Math.max(limit, 5), 100);
+    const response = await this.http.get<{
+      lastUpdateId?: number;
+      bids?: [string, string][];
+      asks?: [string, string][];
+    }>('/api/v3/depth', {
+      params: { symbol: upper, limit: safeLimit },
+    });
+    this.recordUsedWeight(response.headers);
+
+    return {
+      symbol: upper,
+      bids: (response.data?.bids || []).map(([price, quantity]) => ({
+        price: String(price),
+        quantity: String(quantity),
+      })),
+      asks: (response.data?.asks || []).map(([price, quantity]) => ({
+        price: String(price),
+        quantity: String(quantity),
+      })),
+      timestamp: Date.now(),
+    };
+  }
+
   private recordUsedWeight(headers?: Record<string, unknown>): void {
     const weightHeader =
       headers?.['x-mbx-used-weight-1m'] || headers?.['X-MBX-USED-WEIGHT-1M'];

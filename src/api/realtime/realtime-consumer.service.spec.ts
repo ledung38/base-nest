@@ -148,6 +148,7 @@ describe('RealtimeConsumerService (Event Bridge & Multi-Channel Broadcast)', () 
       expect(mockMatchingService.getOrderBookDepth).toHaveBeenCalledWith(
         'BTCUSDT',
         20,
+        'merged',
       );
       expect(mockRealtimeService.publish).toHaveBeenCalledWith(
         'public:orderbook:BTCUSDT',
